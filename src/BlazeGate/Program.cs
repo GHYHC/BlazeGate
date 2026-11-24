@@ -89,7 +89,7 @@ builder.Services.AddMemoryCache();
 builder.Services.AddSingleFlightMemoryCache();
 
 //Ìí¼ÓAutomapper
-builder.Services.AddAutoMapper(typeof(Program).Assembly, typeof(ApiResult<>).Assembly);
+builder.Services.AddAutoMapper(_ => { }, typeof(Program).Assembly, typeof(ApiResult<>).Assembly);
 
 //ÅäÖÃ¿çÓò
 builder.Services.AddCors(options =>

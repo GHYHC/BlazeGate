@@ -34,7 +34,7 @@ builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationSc
 builder.Services.AddDbContext<BlazeGateContext>(options => options.UseSqlServer(builder.Configuration.GetConnectionString("DefaultConnection"), b => b.MigrationsAssembly("BlazeGate.Model")));
 
 //Ìí¼ÓAutomapper
-builder.Services.AddAutoMapper(typeof(Program).Assembly, typeof(ApiResult<>).Assembly);
+builder.Services.AddAutoMapper(_ => { }, typeof(Program).Assembly, typeof(ApiResult<>).Assembly);
 
 //Ìí¼ÓAutofac
 builder.Host.UseServiceProviderFactory(new AutofacServiceProviderFactory());
