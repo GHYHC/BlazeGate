@@ -5,6 +5,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text;
+using System.Text.Json;
 using System.Threading.Tasks;
 
 namespace BlazeGate.JwtBearer
@@ -22,7 +23,7 @@ namespace BlazeGate.JwtBearer
             {
                 try
                 {
-                    return Newtonsoft.Json.JsonConvert.DeserializeObject<AuthTokenDto>(json);
+                    return JsonSerializer.Deserialize<AuthTokenDto>(json);
                 }
                 catch (Exception)
                 {

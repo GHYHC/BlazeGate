@@ -18,6 +18,9 @@ namespace BlazeGate.RBAC.Components.Pages.Page
         [Parameter]
         public string ServiceName { get; set; }
 
+        [CascadingParameter(Name = "PageIndexAffixOffsetTop")]
+        public int AffixOffsetTop { get; set; }
+
         private bool Loading { get; set; } = false;
 
         [Inject]

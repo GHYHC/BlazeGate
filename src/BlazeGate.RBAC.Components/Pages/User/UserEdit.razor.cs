@@ -64,6 +64,8 @@ namespace BlazeGate.RBAC.Components.Pages.User
                 Title = L["user.edit.title.edit"];
                 await LoadDataById(id.Value);
             }
+
+            StateHasChanged();
         }
 
         private async Task LoadDataById(long id)

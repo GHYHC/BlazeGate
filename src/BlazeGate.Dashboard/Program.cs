@@ -74,6 +74,7 @@ app.SetCultureAsync();
 app.UseStaticFiles();
 app.UseAntiforgery();
 
+app.MapStaticAssets();
 app.MapDefaultControllerRoute();
 app.MapRazorComponents<App>().AddInteractiveServerRenderMode();
 

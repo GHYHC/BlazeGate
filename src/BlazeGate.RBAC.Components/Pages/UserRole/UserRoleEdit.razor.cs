@@ -75,6 +75,8 @@ namespace BlazeGate.RBAC.Components.Pages.UserRole
                 await LoadData(userRoleInfo);
                 Title = L["userRole.edit.title.edit"];
             }
+
+            StateHasChanged();
         }
 
         private async Task LoadRole(string serviceName)

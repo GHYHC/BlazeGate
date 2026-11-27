@@ -43,6 +43,8 @@ namespace BlazeGate.Dashboard.Components.Pages.Service
             DestinationInfo.ServiceName = serviceName;
             DestinationInfo.Token = serviceToken;
             Visible = true;
+
+            StateHasChanged();
         }
 
         private async Task OnFinish(EditContext editContext)

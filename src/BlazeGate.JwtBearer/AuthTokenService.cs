@@ -6,8 +6,8 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.Tokens;
 using Microsoft.Net.Http.Headers;
-using Newtonsoft.Json;
 using System.IdentityModel.Tokens.Jwt;
+using System.Text.Json;
 using System.Security.Claims;
 using System.Security.Cryptography;
 using SameSiteMode = Microsoft.AspNetCore.Http.SameSiteMode;
@@ -52,7 +52,7 @@ namespace BlazeGate.JwtBearer
             result.AccessToken = CreateAccessToken(user, refreshTokenId, audience, signingCredentials);
 
             // 将AuthTokent放入Cookie
-            _httpContextAccessor.HttpContext?.Response.Cookies.Append(HeaderNames.Authorization, JsonConvert.SerializeObject(result), new CookieOptions
+            _httpContextAccessor.HttpContext?.Response.Cookies.Append(HeaderNames.Authorization, JsonSerializer.Serialize(result), new CookieOptions
             {
                 HttpOnly = true,
                 IsEssential = true,

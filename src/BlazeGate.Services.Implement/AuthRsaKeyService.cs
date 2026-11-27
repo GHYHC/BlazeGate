@@ -5,7 +5,6 @@ using BlazeGate.Model.WebApi;
 using BlazeGate.Model.WebApi.Response;
 using BlazeGate.Services.Interface;
 using Microsoft.EntityFrameworkCore;
-using Newtonsoft.Json;
 using System;
 using System.Collections.Generic;
 using System.Linq;

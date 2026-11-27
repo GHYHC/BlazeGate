@@ -67,6 +67,8 @@
             Title = "编辑";
             await LoadDataById(id.Value);
         }
+
+        StateHasChanged();
     }
 
     private async Task LoadDataById(long id)

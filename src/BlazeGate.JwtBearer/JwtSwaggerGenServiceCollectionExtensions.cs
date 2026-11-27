@@ -1,5 +1,5 @@
 ﻿using Microsoft.Extensions.DependencyInjection;
-using Microsoft.OpenApi.Models;
+using Microsoft.OpenApi;
 
 namespace BlazeGate.JwtBearer
 {
@@ -9,26 +9,19 @@ namespace BlazeGate.JwtBearer
         {
             services.AddSwaggerGen(c =>
             {
-                var securitySchema = new OpenApiSecurityScheme
+                c.AddSecurityDefinition("Bearer", new OpenApiSecurityScheme
                 {
-                    Description = "JWT Authorization header using the Bearer scheme. Example: \"Authorization: Bearer {token}\"",
+                    Description = "JWT Authorization header using the ****** Example: \"Authorization: ******\"",
                     Name = "Authorization",
                     In = ParameterLocation.Header,
                     Type = SecuritySchemeType.Http,
-                    Scheme = "Bearer",
-                    Reference = new OpenApiReference
-                    {
-                        Type = ReferenceType.SecurityScheme,
-                        Id = "Bearer"
-                    }
-                };
-                c.AddSecurityDefinition("Bearer", securitySchema);
+                    Scheme = "Bearer"
+                });
 
-                var securityRequirement = new OpenApiSecurityRequirement
+                c.AddSecurityRequirement(document => new OpenApiSecurityRequirement
                 {
-                    { securitySchema, new[] { "Bearer" } }
-                };
-                c.AddSecurityRequirement(securityRequirement);
+                    [new OpenApiSecuritySchemeReference("Bearer", document)] = []
+                });
             });
 
             return services;

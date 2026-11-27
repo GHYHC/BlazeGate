@@ -47,8 +47,7 @@ BlazeGate 是一个围绕 **Microsoft YARP** 构建的 API 网关方案。这个
 
 ## 技术栈
 
-- .NET 8（仓库主体）
-- 部分示例包含 .NET 9 目标框架（`samples/BlazeGate.BlazorWasmApp.Sample`）
+- .NET 10（整仓库统一目标框架）
 - ASP.NET Core
 - Microsoft YARP
 - Entity Framework Core + SQL Server
@@ -60,8 +59,7 @@ BlazeGate 是一个围绕 **Microsoft YARP** 构建的 API 网关方案。这个
 
 ### 1. 环境准备
 
-- 安装 **.NET 8 SDK**。
-- 如果需要完整编译整个解决方案，建议安装 **.NET 9 SDK**（因为示例项目里有 `net9.0` 目标框架）。
+- 安装 **.NET 10 SDK**（所有项目均以 `net10.0` 为目标框架，可编译整个解决方案）。
 - 准备一个 **SQL Server / LocalDB** 实例。
 
 ### 2. 配置数据库与服务地址
