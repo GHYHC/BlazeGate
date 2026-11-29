@@ -242,10 +242,17 @@ namespace BlazeGate.Services.Implement
                 var routeErrs = await proxyConfigValidator.ValidateRouteAsync(route);
                 if (routeErrs.Any())
                 {
-                    logger.LogError($"[{config.ServiceName}]生成路由时出现错误");
-                    foreach (var err in routeErrs)
+                    // 校验失败不能简单跳过：该服务的路由会在本次重载中整体消失，其请求将直接 404，
+                    // 而 404 默认不计入错误率，故障很难被发现。优先沿用上一次成功发布的配置。
+                    var published = FindPublishedRoute(route.RouteId);
+                    if (published != null)
                     {
-                        logger.LogError(err, $"[{config.ServiceName}] 路由验证错误");
+                        logger.LogWarning("服务 {ServiceName} 的路由校验失败，沿用上一次的路由配置：{Errors}", config.ServiceName, JoinErrors(routeErrs));
+                        routes.Add(published);
+                    }
+                    else
+                    {
+                        logger.LogError("服务 {ServiceName} 的路由校验失败，且没有可沿用的历史配置，本次跳过该路由：{Errors}", config.ServiceName, JoinErrors(routeErrs));
                     }
                     continue;
                 }
@@ -343,10 +350,16 @@ namespace BlazeGate.Services.Implement
                 var clusterErrs = await proxyConfigValidator.ValidateClusterAsync(cluster);
                 if (clusterErrs.Any())
                 {
-                    logger.LogError($"[{config.ServiceName}]生成集群时出现错误");
-                    foreach (var err in clusterErrs)
+                    // 与路由同样的处理：跳过会让整个集群在本次重载中消失，该服务的请求全部 503
+                    var published = FindPublishedCluster(cluster.ClusterId);
+                    if (published != null)
                     {
-                        logger.LogError(err, $"[{config.ServiceName}] 集群验证错误");
+                        logger.LogWarning("服务 {ServiceName} 的集群校验失败，沿用上一次的集群配置：{Errors}", config.ServiceName, JoinErrors(clusterErrs));
+                        clusters.Add(published);
+                    }
+                    else
+                    {
+                        logger.LogError("服务 {ServiceName} 的集群校验失败，且没有可沿用的历史配置，本次跳过该集群：{Errors}", config.ServiceName, JoinErrors(clusterErrs));
                     }
                     continue;
                 }
@@ -355,6 +368,43 @@ namespace BlazeGate.Services.Implement
             }
 
             return clusters;
+        }
+
+        /// <summary>
+        /// 取上一次已发布的路由配置。
+        /// </summary>
+        private RouteConfig? FindPublishedRoute(string routeId)
+        {
+            foreach (var route in proxyConfigProvider.GetConfig().Routes)
+            {
+                if (string.Equals(route.RouteId, routeId, StringComparison.Ordinal))
+                {
+                    return route;
+                }
+            }
+
+            return null;
+        }
+
+        /// <summary>
+        /// 取上一次已发布的集群配置。
+        /// </summary>
+        private ClusterConfig? FindPublishedCluster(string clusterId)
+        {
+            foreach (var cluster in proxyConfigProvider.GetConfig().Clusters)
+            {
+                if (string.Equals(cluster.ClusterId, clusterId, StringComparison.OrdinalIgnoreCase))
+                {
+                    return cluster;
+                }
+            }
+
+            return null;
+        }
+
+        private static string JoinErrors(IList<Exception> errors)
+        {
+            return string.Join("; ", errors.Select(b => b.Message));
         }
     }
 }

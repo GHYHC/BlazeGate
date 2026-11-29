@@ -19,4 +19,8 @@
     <ProjectReference Include="..\BlazeGate.Services.Implement\BlazeGate.Services.Implement.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <Folder Include="Properties\PublishProfiles\" />
+  </ItemGroup>
+
 </Project>
