@@ -35,6 +35,12 @@ namespace BlazeGate.Model.EFCore
 
         public DbSet<AuthRsaKey> AuthRsaKeys { get; set; }
 
+        public DbSet<ServiceRequestMetric> ServiceRequestMetrics { get; set; }
+
+        public DbSet<ServiceDestinationMetric> ServiceDestinationMetrics { get; set; }
+
+        public DbSet<ServiceClientIpMetric> ServiceClientIpMetrics { get; set; }
+
         protected override void OnModelCreating(ModelBuilder modelBuilder)
         {
         }

@@ -17,7 +17,7 @@ namespace BlazeGate.Model.EFCore.Migrations
         {
 #pragma warning disable 612, 618
             modelBuilder
-                .HasAnnotation("ProductVersion", "8.0.0")
+                .HasAnnotation("ProductVersion", "10.0.15")
                 .HasAnnotation("Relational:MaxIdentifierLength", 128);
 
             SqlServerModelBuilderExtensions.UseIdentityColumns(modelBuilder);
@@ -352,6 +352,115 @@ namespace BlazeGate.Model.EFCore.Migrations
                         });
                 });
 
+            modelBuilder.Entity("BlazeGate.Model.EFCore.ServiceClientIpMetric", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<long>("Id"));
+
+                    b.Property<int>("BucketMinutes")
+                        .HasColumnType("int")
+                        .HasComment("时间桶大小(分钟)，1=原始分钟桶，60=小时桶");
+
+                    b.Property<DateTime>("BucketTime")
+                        .HasColumnType("dateTime")
+                        .HasComment("时间桶起始时间(UTC)");
+
+                    b.Property<long>("ClientErrorCount")
+                        .HasColumnType("bigint")
+                        .HasComment("4xx 响应数");
+
+                    b.Property<string>("ClientIp")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("nvarchar(64)")
+                        .HasComment("客户端IP");
+
+                    b.Property<long>("Gt5000")
+                        .HasColumnType("bigint")
+                        .HasComment("耗时>5000ms 的请求数");
+
+                    b.Property<long>("Le10")
+                        .HasColumnType("bigint")
+                        .HasComment("耗时<=10ms 的请求数");
+
+                    b.Property<long>("Le100")
+                        .HasColumnType("bigint")
+                        .HasComment("耗时<=100ms 的请求数");
+
+                    b.Property<long>("Le1000")
+                        .HasColumnType("bigint")
+                        .HasComment("耗时<=1000ms 的请求数");
+
+                    b.Property<long>("Le200")
+                        .HasColumnType("bigint")
+                        .HasComment("耗时<=200ms 的请求数");
+
+                    b.Property<long>("Le2000")
+                        .HasColumnType("bigint")
+                        .HasComment("耗时<=2000ms 的请求数");
+
+                    b.Property<long>("Le25")
+                        .HasColumnType("bigint")
+                        .HasComment("耗时<=25ms 的请求数");
+
+                    b.Property<long>("Le50")
+                        .HasColumnType("bigint")
+                        .HasComment("耗时<=50ms 的请求数");
+
+                    b.Property<long>("Le500")
+                        .HasColumnType("bigint")
+                        .HasComment("耗时<=500ms 的请求数");
+
+                    b.Property<long>("Le5000")
+                        .HasColumnType("bigint")
+                        .HasComment("耗时<=5000ms 的请求数");
+
+                    b.Property<long>("MaxDurationUs")
+                        .HasColumnType("bigint")
+                        .HasComment("最大耗时(微秒)");
+
+                    b.Property<string>("NodeId")
+                        .IsRequired()
+                        .HasMaxLength(128)
+                        .HasColumnType("nvarchar(128)")
+                        .HasComment("网关节点标识");
+
+                    b.Property<long>("RequestCount")
+                        .HasColumnType("bigint")
+                        .HasComment("请求数");
+
+                    b.Property<long>("ServerErrorCount")
+                        .HasColumnType("bigint")
+                        .HasComment("5xx 响应数");
+
+                    b.Property<string>("ServiceName")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("nvarchar(64)")
+                        .HasComment("服务名称");
+
+                    b.Property<long>("TotalDurationUs")
+                        .HasColumnType("bigint")
+                        .HasComment("总耗时(微秒)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("BucketTime", "BucketMinutes");
+
+                    b.HasIndex("ServiceName", "BucketTime");
+
+                    b.HasIndex("ServiceName", "ClientIp", "NodeId", "BucketTime", "BucketMinutes")
+                        .IsUnique();
+
+                    b.ToTable("ServiceClientIpMetric", t =>
+                        {
+                            t.HasComment("服务客户端IP指标表");
+                        });
+                });
+
             modelBuilder.Entity("BlazeGate.Model.EFCore.ServiceConfig", b =>
                 {
                     b.Property<long>("Id")
@@ -457,6 +566,224 @@ namespace BlazeGate.Model.EFCore.Migrations
                     b.HasIndex("ServiceName");
 
                     b.ToTable("ServiceConfig");
+                });
+
+            modelBuilder.Entity("BlazeGate.Model.EFCore.ServiceDestinationMetric", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<long>("Id"));
+
+                    b.Property<int>("BucketMinutes")
+                        .HasColumnType("int")
+                        .HasComment("时间桶大小(分钟)，1=原始分钟桶，60=小时桶");
+
+                    b.Property<DateTime>("BucketTime")
+                        .HasColumnType("dateTime")
+                        .HasComment("时间桶起始时间(UTC)");
+
+                    b.Property<long>("ClientErrorCount")
+                        .HasColumnType("bigint")
+                        .HasComment("4xx 响应数");
+
+                    b.Property<string>("Destination")
+                        .IsRequired()
+                        .HasMaxLength(256)
+                        .HasColumnType("nvarchar(256)")
+                        .HasComment("目标节点地址");
+
+                    b.Property<long>("Gt5000")
+                        .HasColumnType("bigint")
+                        .HasComment("耗时>5000ms 的请求数");
+
+                    b.Property<long>("Le10")
+                        .HasColumnType("bigint")
+                        .HasComment("耗时<=10ms 的请求数");
+
+                    b.Property<long>("Le100")
+                        .HasColumnType("bigint")
+                        .HasComment("耗时<=100ms 的请求数");
+
+                    b.Property<long>("Le1000")
+                        .HasColumnType("bigint")
+                        .HasComment("耗时<=1000ms 的请求数");
+
+                    b.Property<long>("Le200")
+                        .HasColumnType("bigint")
+                        .HasComment("耗时<=200ms 的请求数");
+
+                    b.Property<long>("Le2000")
+                        .HasColumnType("bigint")
+                        .HasComment("耗时<=2000ms 的请求数");
+
+                    b.Property<long>("Le25")
+                        .HasColumnType("bigint")
+                        .HasComment("耗时<=25ms 的请求数");
+
+                    b.Property<long>("Le50")
+                        .HasColumnType("bigint")
+                        .HasComment("耗时<=50ms 的请求数");
+
+                    b.Property<long>("Le500")
+                        .HasColumnType("bigint")
+                        .HasComment("耗时<=500ms 的请求数");
+
+                    b.Property<long>("Le5000")
+                        .HasColumnType("bigint")
+                        .HasComment("耗时<=5000ms 的请求数");
+
+                    b.Property<long>("MaxDurationUs")
+                        .HasColumnType("bigint")
+                        .HasComment("最大耗时(微秒)");
+
+                    b.Property<string>("NodeId")
+                        .IsRequired()
+                        .HasMaxLength(128)
+                        .HasColumnType("nvarchar(128)")
+                        .HasComment("网关节点标识");
+
+                    b.Property<long>("RequestCount")
+                        .HasColumnType("bigint")
+                        .HasComment("请求数");
+
+                    b.Property<long>("ServerErrorCount")
+                        .HasColumnType("bigint")
+                        .HasComment("5xx 响应数");
+
+                    b.Property<string>("ServiceName")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("nvarchar(64)")
+                        .HasComment("服务名称");
+
+                    b.Property<long>("TotalDurationUs")
+                        .HasColumnType("bigint")
+                        .HasComment("总耗时(微秒)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("BucketTime", "BucketMinutes");
+
+                    b.HasIndex("ServiceName", "BucketTime");
+
+                    b.HasIndex("ServiceName", "Destination", "NodeId", "BucketTime", "BucketMinutes")
+                        .IsUnique();
+
+                    b.ToTable("ServiceDestinationMetric", t =>
+                        {
+                            t.HasComment("服务目标节点指标表");
+                        });
+                });
+
+            modelBuilder.Entity("BlazeGate.Model.EFCore.ServiceRequestMetric", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<long>("Id"));
+
+                    b.Property<int>("BucketMinutes")
+                        .HasColumnType("int")
+                        .HasComment("时间桶大小(分钟)，1=原始分钟桶，60=小时桶");
+
+                    b.Property<DateTime>("BucketTime")
+                        .HasColumnType("dateTime")
+                        .HasComment("时间桶起始时间(UTC)");
+
+                    b.Property<long>("ClientErrorCount")
+                        .HasColumnType("bigint")
+                        .HasComment("4xx 响应数");
+
+                    b.Property<long>("Gt5000")
+                        .HasColumnType("bigint")
+                        .HasComment("耗时>5000ms 的请求数");
+
+                    b.Property<long>("Le10")
+                        .HasColumnType("bigint")
+                        .HasComment("耗时<=10ms 的请求数");
+
+                    b.Property<long>("Le100")
+                        .HasColumnType("bigint")
+                        .HasComment("耗时<=100ms 的请求数");
+
+                    b.Property<long>("Le1000")
+                        .HasColumnType("bigint")
+                        .HasComment("耗时<=1000ms 的请求数");
+
+                    b.Property<long>("Le200")
+                        .HasColumnType("bigint")
+                        .HasComment("耗时<=200ms 的请求数");
+
+                    b.Property<long>("Le2000")
+                        .HasColumnType("bigint")
+                        .HasComment("耗时<=2000ms 的请求数");
+
+                    b.Property<long>("Le25")
+                        .HasColumnType("bigint")
+                        .HasComment("耗时<=25ms 的请求数");
+
+                    b.Property<long>("Le50")
+                        .HasColumnType("bigint")
+                        .HasComment("耗时<=50ms 的请求数");
+
+                    b.Property<long>("Le500")
+                        .HasColumnType("bigint")
+                        .HasComment("耗时<=500ms 的请求数");
+
+                    b.Property<long>("Le5000")
+                        .HasColumnType("bigint")
+                        .HasComment("耗时<=5000ms 的请求数");
+
+                    b.Property<long>("MaxDurationUs")
+                        .HasColumnType("bigint")
+                        .HasComment("最大耗时(微秒)");
+
+                    b.Property<string>("NodeId")
+                        .IsRequired()
+                        .HasMaxLength(128)
+                        .HasColumnType("nvarchar(128)")
+                        .HasComment("网关节点标识");
+
+                    b.Property<string>("Path")
+                        .IsRequired()
+                        .HasMaxLength(256)
+                        .HasColumnType("nvarchar(256)")
+                        .HasComment("请求路径");
+
+                    b.Property<long>("RequestCount")
+                        .HasColumnType("bigint")
+                        .HasComment("请求数");
+
+                    b.Property<long>("ServerErrorCount")
+                        .HasColumnType("bigint")
+                        .HasComment("5xx 响应数");
+
+                    b.Property<string>("ServiceName")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("nvarchar(64)")
+                        .HasComment("服务名称");
+
+                    b.Property<long>("TotalDurationUs")
+                        .HasColumnType("bigint")
+                        .HasComment("总耗时(微秒)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("BucketTime", "BucketMinutes");
+
+                    b.HasIndex("ServiceName", "BucketTime");
+
+                    b.HasIndex("ServiceName", "Path", "NodeId", "BucketTime", "BucketMinutes")
+                        .IsUnique();
+
+                    b.ToTable("ServiceRequestMetric", t =>
+                        {
+                            t.HasComment("服务请求指标表");
+                        });
                 });
 
             modelBuilder.Entity("BlazeGate.Model.EFCore.User", b =>

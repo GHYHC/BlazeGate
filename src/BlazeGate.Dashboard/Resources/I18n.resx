@@ -123,6 +123,9 @@
   <data name="menu.serviceManagement" xml:space="preserve">
     <value>Service Manager</value>
   </data>
+  <data name="menu.statistics" xml:space="preserve">
+    <value>Statistics</value>
+  </data>
   <data name="menu.userManagement" xml:space="preserve">
     <value>User Manager</value>
   </data>

@@ -205,6 +205,27 @@ namespace BlazeGate.Services.Implement
             };
             pages.Add(userRoleManager);
 
+            //监控统计
+            Page monitorStatistics = new Page
+            {
+                Id = await snowFlake.NextId(),
+                ServiceId = service.Id,
+                ServiceName = service.ServiceName,
+                ParentPageId = systemSetting.Id,
+                IndexNumber = 4,
+                Type = 0,
+                Title = "监控统计",
+                Icon = "line-chart",
+                Path = "/monitor/statistics",
+                SubPath = string.Join("\r\n",
+                [
+                    "/api/ServiceMetric/Query"
+                ]),
+                CreateTime = DateTime.Now,
+                UpdateTime = DateTime.Now
+            };
+            pages.Add(monitorStatistics);
+
             return pages;
         }
 

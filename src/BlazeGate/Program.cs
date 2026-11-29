@@ -6,6 +6,7 @@ using BlazeGate.Authorization;
 using BlazeGate.AuthWhiteList;
 using BlazeGate.BackgroundService;
 using BlazeGate.Common.Autofac;
+using BlazeGate.Metrics;
 using BlazeGate.JwtBearer;
 using BlazeGate.Model.Culture;
 using BlazeGate.Model.EFCore;
@@ -118,6 +119,9 @@ builder.Services.AddHostedService<SnowFlakeIdCheck>();
 //添加httpClient
 builder.Services.AddHttpClient();
 
+//添加服务指标采集（请求速率/响应时延/错误率）
+builder.Services.AddServiceMetrics(builder.Configuration);
+
 //配置转发头信息选项
 builder.Services.Configure<ForwardedHeadersOptions>(options =>
 {
@@ -153,6 +157,9 @@ app.UseRequestLocalization(new RequestLocalizationOptions()
 
 //使用转发头信息中间件（有反向代理获取真实IP）
 app.UseForwardedHeaders();
+
+//采集服务请求指标（集群各节点写入同一数据库）
+app.UseServiceMetrics();
 
 //使用响应压缩
 app.UseResponseCompression();

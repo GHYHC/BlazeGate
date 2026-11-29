@@ -123,6 +123,9 @@
   <data name="menu.serviceManagement" xml:space="preserve">
     <value>服务管理</value>
   </data>
+  <data name="menu.statistics" xml:space="preserve">
+    <value>监控统计</value>
+  </data>
   <data name="menu.userManagement" xml:space="preserve">
     <value>用户管理</value>
   </data>

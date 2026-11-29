@@ -1,4 +1,4 @@
-<?xml version="1.0" encoding="utf-8"?>
+﻿<?xml version="1.0" encoding="utf-8"?>
 <root>
   <!-- 
     Microsoft ResX Schema 
@@ -416,5 +416,101 @@
   </data>
   <data name="menu.account.notLoggedIn" xml:space="preserve">
     <value>未登录</value>
+  </data>
+  <data name="statistics.service" xml:space="preserve">
+    <value>服务</value>
+  </data>
+  <data name="statistics.all" xml:space="preserve">
+    <value>全部</value>
+  </data>
+  <data name="statistics.path" xml:space="preserve">
+    <value>请求路径</value>
+  </data>
+  <data name="statistics.node" xml:space="preserve">
+    <value>网关节点</value>
+  </data>
+  <data name="statistics.dimension" xml:space="preserve">
+    <value>时间维度</value>
+  </data>
+  <data name="statistics.range" xml:space="preserve">
+    <value>统计日期</value>
+  </data>
+  <data name="statistics.includeClientError" xml:space="preserve">
+    <value>错误率含4xx</value>
+  </data>
+  <data name="statistics.autoRefresh" xml:space="preserve">
+    <value>自动刷新</value>
+  </data>
+  <data name="statistics.refresh" xml:space="preserve">
+    <value>刷新</value>
+  </data>
+  <data name="statistics.requests" xml:space="preserve">
+    <value>请求数</value>
+  </data>
+  <data name="statistics.rps" xml:space="preserve">
+    <value>平均RPS</value>
+  </data>
+  <data name="statistics.peakRps" xml:space="preserve">
+    <value>峰值RPS</value>
+  </data>
+  <data name="statistics.avgLatency" xml:space="preserve">
+    <value>平均时延</value>
+  </data>
+  <data name="statistics.p95Latency" xml:space="preserve">
+    <value>P95时延</value>
+  </data>
+  <data name="statistics.errorRate" xml:space="preserve">
+    <value>错误率</value>
+  </data>
+  <data name="statistics.chart.requests" xml:space="preserve">
+    <value>请求速率</value>
+  </data>
+  <data name="statistics.chart.latency" xml:space="preserve">
+    <value>响应时延（毫秒）</value>
+  </data>
+  <data name="statistics.chart.errorRate" xml:space="preserve">
+    <value>错误率</value>
+  </data>
+  <data name="statistics.day" xml:space="preserve">
+    <value>天</value>
+  </data>
+  <data name="statistics.week" xml:space="preserve">
+    <value>周</value>
+  </data>
+  <data name="statistics.month" xml:space="preserve">
+    <value>月</value>
+  </data>
+  <data name="statistics.pathDetail" xml:space="preserve">
+    <value>请求路径统计</value>
+  </data>
+  <data name="statistics.nodeDetail" xml:space="preserve">
+    <value>网关节点统计</value>
+  </data>
+  <data name="statistics.destinationDetail" xml:space="preserve">
+    <value>目标节点统计</value>
+  </data>
+  <data name="statistics.destination" xml:space="preserve">
+    <value>目标节点</value>
+  </data>
+  <data name="statistics.destinationHint" xml:space="preserve">
+    <value>目标节点统计不区分请求路径，上方的路径筛选对它不生效。</value>
+  </data>
+  <data name="statistics.clientIpDetail" xml:space="preserve">
+    <value>客户端IP统计</value>
+  </data>
+  <data name="statistics.clientIp" xml:space="preserve">
+    <value>客户端IP</value>
+  </data>
+  <data name="statistics.clientIpHint" xml:space="preserve">
+    <value>客户端IP统计不区分请求路径，上方的路径筛选对它不生效。只展示请求数最多的 50 个 IP，超出采集上限的 IP 合并为“其他”。</value>
+  </data>
+  <data name="statistics.clientIpOthers" xml:space="preserve">
+    <value>其他</value>
+  </data>
+  <data name="statistics.gatewayService" xml:space="preserve">
+    <value>网关自身（api）</value>
+  </data>
+  <data name="statistics.tooltip.rpsCount" xml:space="preserve">
+    <value>（{0} 次请求）</value>
   </data>
 </root>

@@ -12,6 +12,11 @@ namespace BlazeGate.Authorization
     /// </summary>
     public class RBACAuthFilter : IAsyncActionFilter, IScopeDenpendency
     {
+        /// <summary>
+        /// 鉴权通过的服务名存放键。接口的数据范围应以此为准，不要直接信任请求体里的同名参数。
+        /// </summary>
+        public const string AuthorizedServiceNameKey = "RBAC.AuthorizedServiceName";
+
         private readonly IRBACService iRBACService;
 
         public RBACAuthFilter(IRBACService IRBACService)
@@ -47,6 +52,9 @@ namespace BlazeGate.Authorization
                 };
                 return;
             }
+
+            //记录鉴权通过的服务名，供接口限定数据范围
+            context.HttpContext.Items[AuthorizedServiceNameKey] = serviceName;
 
             await next();
         }

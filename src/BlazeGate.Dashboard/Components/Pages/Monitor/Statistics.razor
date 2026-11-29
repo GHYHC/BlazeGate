@@ -1,0 +1,8 @@
+@page "/monitor/statistics"
+@attribute [ReuseTabsPage(Title = "监控统计")]
+@attribute [Authorize]
+@using Microsoft.AspNetCore.Authorization
+
+@* 页面实现位于 BlazeGate.RBAC.Components，这里只保留网关管理端的路由、权限与标签页信息，其它程序可直接复用同一页面 *@
+@* ShowServiceSelector：网关管理端需要跨服务查看，其它程序不设置则只统计配置里的当前服务 *@
+<BlazeGate.RBAC.Components.Pages.Monitor.Statistics ShowServiceSelector="true" />

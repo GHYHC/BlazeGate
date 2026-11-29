@@ -25,6 +25,7 @@ namespace BlazeGate.Services.Implement.Remote
             services.AddScoped<IUserService, UserService>();
             services.AddScoped<IUserRoleService, UserRoleService>();
             services.AddScoped<ISnowFlakeService, SnowFlakeService>();
+            services.AddScoped<IServiceMetricService, ServiceMetricService>();
 
             return services;
         }

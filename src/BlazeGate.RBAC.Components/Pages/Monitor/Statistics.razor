@@ -1,0 +1,269 @@
+@page "/monitor/statistics"
+@* 不声明 [Authorize]：组件库要能被未启用 AddAuthentication 的宿主复用，登录态由宿主布局的 AuthorizeView / RedirectToLogin 统一处理 *@
+@using AntDesign.Charts
+@using BlazeGate.Model.WebApi.Response
+@inject Microsoft.Extensions.Localization.IStringLocalizer<BlazeGate.RBAC.Components.Resources.I18n> L
+
+<GridContent>
+    <Card Style="margin-bottom:12px">
+        <div class="filter-bar">
+            @if (ShowServiceSelector)
+            {
+                <div class="filter-item">
+                    <span class="filter-label">@L["statistics.service"].Value</span>
+                    <Select TItem="ServiceOption" TItemValue="string" DataSource="@Services" LabelName="@nameof(ServiceOption.Label)"
+                            ValueName="@nameof(ServiceOption.Value)" Value="ServiceName" ValueChanged="OnServiceChanged"
+                            Style="width:180px" EnableSearch AllowClear Placeholder="@L["statistics.all"].Value" />
+                </div>
+            }
+            <div class="filter-item">
+                <span class="filter-label">@L["statistics.path"].Value</span>
+                <Select TItem="string" TItemValue="string" DataSource="@AllPaths" Value="Path" ValueChanged="OnPathChanged"
+                        Style="width:240px" EnableSearch AllowClear Placeholder="@L["statistics.all"].Value" />
+            </div>
+            <div class="filter-item">
+                <span class="filter-label">@L["statistics.node"].Value</span>
+                <Select TItem="string" TItemValue="string" DataSource="@AllNodes" Value="NodeId" ValueChanged="OnNodeChanged"
+                        Style="width:160px" EnableSearch AllowClear Placeholder="@L["statistics.all"].Value" />
+            </div>
+            <div class="filter-item">
+                <span class="filter-label">@L["statistics.dimension"].Value</span>
+                <Segmented TValue="int" Options="DimensionOptions" Value="DimensionIndex" ValueChanged="OnDimensionChanged" />
+            </div>
+            <div class="filter-item">
+                <span class="filter-label">@L["statistics.range"].Value</span>
+                <Space>
+                    <SpaceItem><Button Icon="left" OnClick="() => Move(-1)" /></SpaceItem>
+                    <SpaceItem>
+                        <DatePicker TValue="DateTime?" Format="yyyy-MM-dd" AllowClear="false" Value="Anchor" ValueChanged="OnAnchorChanged" />
+                    </SpaceItem>
+                    <SpaceItem><Button Icon="right" OnClick="() => Move(1)" /></SpaceItem>
+                </Space>
+            </div>
+            <div class="filter-actions">
+                <span class="filter-switch">
+                    <Switch Checked="IncludeClientErrors" CheckedChanged="OnIncludeClientErrorsChanged" />
+                    <Text Type="TextElementType.Secondary">@L["statistics.includeClientError"].Value</Text>
+                </span>
+                <span class="filter-switch">
+                    <Switch Checked="AutoRefresh" CheckedChanged="OnAutoRefreshChanged" />
+                    <Text Type="TextElementType.Secondary">@L["statistics.autoRefresh"].Value</Text>
+                </span>
+                <Button Type="ButtonType.Primary" Icon="reload" Loading="Loading" OnClick="RefreshAsync">@L["statistics.refresh"].Value</Button>
+            </div>
+        </div>
+    </Card>
+
+    <GridRow Gutter="12" Style="margin-bottom:12px">
+        <GridCol Span="4">
+            <Card Size="CardSize.Small">
+                <div class="kpi">
+                    <div class="kpi-icon" style="background:#e6f4ff;color:#1677ff"><Icon Type="bar-chart" /></div>
+                    <Statistic Title="@L["statistics.requests"].Value" Value="@Num(Result?.Overview?.Requests)" />
+                </div>
+            </Card>
+        </GridCol>
+        <GridCol Span="4">
+            <Card Size="CardSize.Small">
+                <div class="kpi">
+                    <div class="kpi-icon" style="background:#f6ffed;color:#52c41a"><Icon Type="line-chart" /></div>
+                    <Statistic Title="@L["statistics.rps"].Value" Value="@Num(Result?.Overview?.Rps)" Precision="2" />
+                </div>
+            </Card>
+        </GridCol>
+        <GridCol Span="4">
+            <Card Size="CardSize.Small">
+                <div class="kpi">
+                    <div class="kpi-icon" style="background:#fff7e6;color:#fa8c16"><Icon Type="thunderbolt" /></div>
+                    <Statistic Title="@L["statistics.peakRps"].Value" Value="@Num(Result?.Overview?.PeakRps)" Precision="2" />
+                </div>
+            </Card>
+        </GridCol>
+        <GridCol Span="4">
+            <Card Size="CardSize.Small">
+                <div class="kpi">
+                    <div class="kpi-icon" style="background:#f9f0ff;color:#722ed1"><Icon Type="clock-circle" /></div>
+                    <Statistic Title="@L["statistics.avgLatency"].Value" Value="@Ms(Result?.Overview?.AvgMs)" />
+                </div>
+            </Card>
+        </GridCol>
+        <GridCol Span="4">
+            <Card Size="CardSize.Small">
+                <div class="kpi">
+                    <div class="kpi-icon" style="background:#e6fffb;color:#13c2c2"><Icon Type="dashboard" /></div>
+                    <Statistic Title="@L["statistics.p95Latency"].Value" Value="@Ms(Result?.Overview?.P95Ms)" />
+                </div>
+            </Card>
+        </GridCol>
+        <GridCol Span="4">
+            <Card Size="CardSize.Small">
+                <div class="kpi @(Result?.Overview?.ErrorRate >= 0.05 ? "kpi-danger" : null)">
+                    <div class="kpi-icon" style="background:#fff1f0;color:#f5222d"><Icon Type="warning" /></div>
+                    <Statistic Title="@L["statistics.errorRate"].Value" Value="@Pct(Result?.Overview?.ErrorRate)" />
+                </div>
+            </Card>
+        </GridCol>
+    </GridRow>
+
+    <GridRow Gutter="12" Style="margin-bottom:12px">
+        <GridCol Span="24">
+            <Card Size="CardSize.Small" Title="@L["statistics.chart.requests"].Value">
+                <Extra>
+                    <span class="card-extra">
+                        @L["statistics.rps"].Value <b>@Num(Result?.Overview?.Rps)</b>
+                        <span class="card-extra-sep">|</span>
+                        @L["statistics.peakRps"].Value <b>@Num(Result?.Overview?.PeakRps)</b>
+                    </span>
+                </Extra>
+                <Body>
+                    @if (HasData)
+                    {
+                        <AntDesign.Charts.Area @ref="RpsChart" Data="RpsData" Config="RpsConfig" />
+                    }
+                    else
+                    {
+                        <div class="chart-empty"><Empty /></div>
+                    }
+                </Body>
+            </Card>
+        </GridCol>
+    </GridRow>
+
+    <GridRow Gutter="12" Style="margin-bottom:12px">
+        <GridCol Span="12">
+            <Card Size="CardSize.Small" Title="@L["statistics.chart.latency"].Value">
+                <Extra>
+                    <span class="card-extra">
+                        @L["statistics.avgLatency"].Value <b>@Ms(Result?.Overview?.AvgMs)</b>
+                        <span class="card-extra-sep">|</span>
+                        @L["statistics.p95Latency"].Value <b>@Ms(Result?.Overview?.P95Ms)</b>
+                    </span>
+                </Extra>
+                <Body>
+                    @if (HasData)
+                    {
+                        <AntDesign.Charts.Line @ref="LatencyChart" Data="LatencyData" Config="LatencyConfig" />
+                    }
+                    else
+                    {
+                        <div class="chart-empty"><Empty /></div>
+                    }
+                </Body>
+            </Card>
+        </GridCol>
+        <GridCol Span="12">
+            <Card Size="CardSize.Small" Title="@L["statistics.chart.errorRate"].Value">
+                <Extra>
+                    <span class="card-extra">
+                        4xx <b>@Num(Result?.Overview?.ClientErrors)</b>
+                        <span class="card-extra-sep">|</span>
+                        5xx <b>@Num(Result?.Overview?.ServerErrors)</b>
+                    </span>
+                </Extra>
+                <Body>
+                    @if (HasData)
+                    {
+                        <AntDesign.Charts.Column @ref="ErrorChart" Data="ErrorData" Config="ErrorConfig" />
+                    }
+                    else
+                    {
+                        <div class="chart-empty"><Empty /></div>
+                    }
+                </Body>
+            </Card>
+        </GridCol>
+    </GridRow>
+
+    <Card Size="CardSize.Small">
+        <Tabs>
+            <TabPane Key="path">
+                <TabTemplate>@L["statistics.pathDetail"].Value</TabTemplate>
+                <ChildContent>
+                    <Table TItem="MetricItem" DataSource="@(Result?.Paths ?? [])" Size="TableSize.Small"
+                           HidePagination Loading="Loading" ScrollX="900">
+                        @if (ShowServiceColumn)
+                        {
+                            <PropertyColumn Title="@L["statistics.service"].Value" Property="c => c.ServiceName" Sortable Ellipsis />
+                        }
+                        <PropertyColumn Title="@L["statistics.path"].Value" Property="c => c.Name" Sortable Ellipsis />
+                        <PropertyColumn Title="@L["statistics.requests"].Value" Property="c => c.Requests" Sortable Format="N0" />
+                        <PropertyColumn Title="@L["statistics.rps"].Value" Property="c => c.Rps" Sortable Format="N2" />
+                        <PropertyColumn Title="@L["statistics.avgLatency"].Value" Property="c => c.AvgMs" Sortable Format="N2" />
+                        <PropertyColumn Title="@L["statistics.p95Latency"].Value" Property="c => c.P95Ms" Sortable Format="N2" />
+                        <PropertyColumn Title="@L["statistics.errorRate"].Value" Property="c => c.ErrorRate" Sortable>
+                            <Tag Color="@ErrorTagColor(context.ErrorRate)" Style="margin-inline-end:0">@context.ErrorRate.ToString("P2")</Tag>
+                        </PropertyColumn>
+                    </Table>
+                </ChildContent>
+            </TabPane>
+            <TabPane Key="node">
+                <TabTemplate>@L["statistics.nodeDetail"].Value</TabTemplate>
+                <ChildContent>
+                    <Table TItem="MetricItem" DataSource="@(Result?.Nodes ?? [])" Size="TableSize.Small"
+                           HidePagination Loading="Loading" ScrollX="900">
+                        @if (ShowServiceColumn)
+                        {
+                            <PropertyColumn Title="@L["statistics.service"].Value" Property="c => c.ServiceName" Sortable Ellipsis />
+                        }
+                        <PropertyColumn Title="@L["statistics.node"].Value" Property="c => c.Name" Sortable Ellipsis />
+                        <PropertyColumn Title="@L["statistics.requests"].Value" Property="c => c.Requests" Sortable Format="N0" />
+                        <PropertyColumn Title="@L["statistics.rps"].Value" Property="c => c.Rps" Sortable Format="N2" />
+                        <PropertyColumn Title="@L["statistics.avgLatency"].Value" Property="c => c.AvgMs" Sortable Format="N2" />
+                        <PropertyColumn Title="@L["statistics.p95Latency"].Value" Property="c => c.P95Ms" Sortable Format="N2" />
+                        <PropertyColumn Title="@L["statistics.errorRate"].Value" Property="c => c.ErrorRate" Sortable>
+                            <Tag Color="@ErrorTagColor(context.ErrorRate)" Style="margin-inline-end:0">@context.ErrorRate.ToString("P2")</Tag>
+                        </PropertyColumn>
+                    </Table>
+                </ChildContent>
+            </TabPane>
+            <TabPane Key="destination">
+                <TabTemplate>@L["statistics.destinationDetail"].Value</TabTemplate>
+                <ChildContent>
+                    <div style="margin-bottom:8px">
+                        <Text Type="TextElementType.Secondary">@L["statistics.destinationHint"].Value</Text>
+                    </div>
+                    <Table TItem="MetricItem" DataSource="@(Result?.Destinations ?? [])" Size="TableSize.Small"
+                           HidePagination Loading="Loading" ScrollX="900">
+                        @if (ShowServiceColumn)
+                        {
+                            <PropertyColumn Title="@L["statistics.service"].Value" Property="c => c.ServiceName" Sortable Ellipsis />
+                        }
+                        <PropertyColumn Title="@L["statistics.destination"].Value" Property="c => c.Name" Sortable Ellipsis />
+                        <PropertyColumn Title="@L["statistics.requests"].Value" Property="c => c.Requests" Sortable Format="N0" />
+                        <PropertyColumn Title="@L["statistics.rps"].Value" Property="c => c.Rps" Sortable Format="N2" />
+                        <PropertyColumn Title="@L["statistics.avgLatency"].Value" Property="c => c.AvgMs" Sortable Format="N2" />
+                        <PropertyColumn Title="@L["statistics.p95Latency"].Value" Property="c => c.P95Ms" Sortable Format="N2" />
+                        <PropertyColumn Title="@L["statistics.errorRate"].Value" Property="c => c.ErrorRate" Sortable>
+                            <Tag Color="@ErrorTagColor(context.ErrorRate)" Style="margin-inline-end:0">@context.ErrorRate.ToString("P2")</Tag>
+                        </PropertyColumn>
+                    </Table>
+                </ChildContent>
+            </TabPane>
+            <TabPane Key="clientip">
+                <TabTemplate>@L["statistics.clientIpDetail"].Value</TabTemplate>
+                <ChildContent>
+                    <div style="margin-bottom:8px">
+                        <Text Type="TextElementType.Secondary">@L["statistics.clientIpHint"].Value</Text>
+                    </div>
+                    <Table TItem="MetricItem" DataSource="@(Result?.ClientIps ?? [])" Size="TableSize.Small"
+                           HidePagination Loading="Loading" ScrollX="900">
+                        @if (ShowServiceColumn)
+                        {
+                            <PropertyColumn Title="@L["statistics.service"].Value" Property="c => c.ServiceName" Sortable Ellipsis />
+                        }
+                        <PropertyColumn Title="@L["statistics.clientIp"].Value" Property="c => c.Name" Sortable Ellipsis>
+                            @(context.Name == MetricNames.OtherClientIp ? L["statistics.clientIpOthers"].Value : context.Name)
+                        </PropertyColumn>
+                        <PropertyColumn Title="@L["statistics.requests"].Value" Property="c => c.Requests" Sortable Format="N0" />
+                        <PropertyColumn Title="@L["statistics.rps"].Value" Property="c => c.Rps" Sortable Format="N2" />
+                        <PropertyColumn Title="@L["statistics.avgLatency"].Value" Property="c => c.AvgMs" Sortable Format="N2" />
+                        <PropertyColumn Title="@L["statistics.p95Latency"].Value" Property="c => c.P95Ms" Sortable Format="N2" />
+                        <PropertyColumn Title="@L["statistics.errorRate"].Value" Property="c => c.ErrorRate" Sortable>
+                            <Tag Color="@ErrorTagColor(context.ErrorRate)" Style="margin-inline-end:0">@context.ErrorRate.ToString("P2")</Tag>
+                        </PropertyColumn>
+                    </Table>
+                </ChildContent>
+            </TabPane>
+        </Tabs>
+    </Card>
+</GridContent>

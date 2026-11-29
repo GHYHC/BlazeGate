@@ -300,6 +300,9 @@ namespace BlazeGate.Services.Implement
                     },
                     Metadata = new Dictionary<string, string>
                     {
+                        //服务名称，供指标采集中间件确定指标归属
+                        { "ServiceName", config.ServiceName },
+
                         //主动健康检查阈值
                         { ConsecutiveFailuresHealthPolicyOptions.ThresholdMetadataName, config.ActiveHealthCheckThreshold.ToString() },
 

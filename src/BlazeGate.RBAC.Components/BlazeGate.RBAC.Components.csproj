@@ -35,6 +35,7 @@
 
 	<ItemGroup>
 		<PackageReference Include="AntDesign" Version="1.6.2" />
+		<PackageReference Include="AntDesign.Charts" Version="0.9.0" />
 		<PackageReference Include="AntDesign.ProLayout" Version="1.6.2" />
 		<PackageReference Include="Microsoft.AspNetCore.Components.Authorization" Version="10.0.15" />
 		<PackageReference Include="Microsoft.AspNetCore.Components.WebAssembly" Version="10.0.15" />
