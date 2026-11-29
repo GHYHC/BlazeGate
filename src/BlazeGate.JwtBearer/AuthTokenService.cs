@@ -190,7 +190,7 @@ namespace BlazeGate.JwtBearer
                 Issuer = _jwtOptions.Issuer,
                 Audience = string.IsNullOrWhiteSpace(audience) ? _jwtOptions.Audience : audience,
                 Expires = DateTime.UtcNow.AddMinutes(_jwtOptions.AccessTokenExpiresMinutes),
-                SigningCredentials = signingCredentials,
+                SigningCredentials = WithKeyId(signingCredentials),
             };
 
             tokenDescriptor.Subject.AddClaims(ClaimsPrincipalExtensions.CreateClaimByUser(user));
@@ -201,6 +201,25 @@ namespace BlazeGate.JwtBearer
             var token = handler.WriteToken(securityToken);
 
             return token;
+        }
+
+        /// <summary>
+        /// 给签名密钥补上 kid（RFC 7638 指纹），校验方可以按 kid 直接定位公钥，不必遍历全部密钥。
+        /// 调用方每次都是新建的密钥对象，这里整体替换而不是修改传入对象。
+        /// </summary>
+        private static SigningCredentials WithKeyId(SigningCredentials signingCredentials)
+        {
+            if (signingCredentials?.Key is not RsaSecurityKey rsaKey
+                || !string.IsNullOrEmpty(rsaKey.KeyId)
+                || rsaKey.Parameters.Modulus is null)
+            {
+                return signingCredentials;
+            }
+
+            var key = new RsaSecurityKey(rsaKey.Parameters) { KeyId = RsaKeyThumbprint.Compute(rsaKey.Parameters) };
+            return string.IsNullOrEmpty(signingCredentials.Digest)
+                ? new SigningCredentials(key, signingCredentials.Algorithm)
+                : new SigningCredentials(key, signingCredentials.Algorithm, signingCredentials.Digest);
         }
 
         /// <summary>
