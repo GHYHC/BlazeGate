@@ -450,6 +450,9 @@
   <data name="statistics.rps" xml:space="preserve">
     <value>平均RPS</value>
   </data>
+  <data name="statistics.rps.tip" xml:space="preserve">
+    <value>请求数 ÷ 有请求的时段时长（从第一个到最后一个有请求的时间桶），没有请求的时段不计入平均。</value>
+  </data>
   <data name="statistics.peakRps" xml:space="preserve">
     <value>峰值RPS</value>
   </data>

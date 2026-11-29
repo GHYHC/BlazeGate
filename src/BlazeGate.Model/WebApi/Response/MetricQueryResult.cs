@@ -23,13 +23,13 @@ namespace BlazeGate.Model.WebApi.Response
         /// <summary>请求数</summary>
         public long Requests { get; set; }
 
-        /// <summary>平均每秒请求数</summary>
+        /// <summary>该时间桶内的平均每秒请求数</summary>
         public double Rps { get; set; }
 
         /// <summary>平均响应时延（毫秒）</summary>
         public double AvgMs { get; set; }
 
-        /// <summary>P95 响应时延（毫秒）</summary>
+        /// <summary>P95 响应时延（毫秒，由时延直方图估算，桶内线性插值）</summary>
         public double P95Ms { get; set; }
 
         /// <summary>错误率（0~1）</summary>
@@ -44,16 +44,16 @@ namespace BlazeGate.Model.WebApi.Response
         /// <summary>请求总数</summary>
         public long Requests { get; set; }
 
-        /// <summary>平均每秒请求数</summary>
+        /// <summary>平均每秒请求数（按首个到最后一个有请求的时间桶计算，无请求的时段不计入）</summary>
         public double Rps { get; set; }
 
-        /// <summary>峰值每秒请求数</summary>
+        /// <summary>峰值每秒请求数（各时间桶平均值的最大值）</summary>
         public double PeakRps { get; set; }
 
         /// <summary>平均响应时延（毫秒）</summary>
         public double AvgMs { get; set; }
 
-        /// <summary>P95 响应时延（毫秒）</summary>
+        /// <summary>P95 响应时延（毫秒，由时延直方图估算，桶内线性插值）</summary>
         public double P95Ms { get; set; }
 
         /// <summary>4xx 错误数</summary>
@@ -80,13 +80,13 @@ namespace BlazeGate.Model.WebApi.Response
         /// <summary>请求数</summary>
         public long Requests { get; set; }
 
-        /// <summary>平均每秒请求数</summary>
+        /// <summary>平均每秒请求数（按该行自身首个到最后一个有请求的时间桶计算，无请求的时段不计入）</summary>
         public double Rps { get; set; }
 
         /// <summary>平均响应时延（毫秒）</summary>
         public double AvgMs { get; set; }
 
-        /// <summary>P95 响应时延（毫秒）</summary>
+        /// <summary>P95 响应时延（毫秒，由时延直方图估算，桶内线性插值）</summary>
         public double P95Ms { get; set; }
 
         /// <summary>错误率（0~1）</summary>

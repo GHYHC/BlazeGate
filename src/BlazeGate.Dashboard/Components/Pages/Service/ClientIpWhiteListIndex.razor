@@ -1,10 +1,10 @@
 @inject Microsoft.Extensions.Localization.IStringLocalizer<BlazeGate.Dashboard.Resources.I18n> L
 <TextArea @bind-Value="@ClientIpWhiteListStr" Rows="16" Placeholder="@L["clientIpWhiteList.placeholder"]"></TextArea>
-<div style="margin-top: 8px;position: relative;">
-    <Button Type="@ButtonType.Primary" OnClick="Save">
+<div style="margin-top: 8px;display: flex;align-items: flex-start;justify-content: space-between;gap: 12px;">
+    <Button Type="@ButtonType.Primary" OnClick="Save" Style="flex-shrink: 0;">
         @L["clientIpWhiteList.save"]
     </Button>
-    <Text Style="position: absolute;top: 0px;right: 0px;" Type="TextElementType.Secondary">
+    <Text Style="flex: 1 1 auto;min-width: 0;text-align: right;" Type="TextElementType.Secondary">
         @(new MarkupString(L["clientIpWhiteList.tips"]))
     </Text>
 </div>

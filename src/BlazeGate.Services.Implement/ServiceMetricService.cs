@@ -60,7 +60,10 @@ namespace BlazeGate.Services.Implement
 
                 var slotCount = (int)(end - start).TotalMinutes / bucketMinutes;
                 var slotSeconds = bucketMinutes * 60d;
-                var totalSeconds = Math.Max(1, (end - start).TotalSeconds);
+                // 平均 RPS 的分母取“有请求的时间跨度”，而不是整个统计区间。否则当天只运行了几小时时，
+                // 没有流量的小时也会被计入平均，导致平均值远低于实际负载（如 3 小时跑了 138 万请求显示成 16 RPS）。
+                // 汇总用全量数据的时间跨度，明细表则各算各的跨度，避免只在部分时段活跃的记录被整段空闲时间稀释。
+                var averageSeconds = ResolveAverageSeconds(rows, bucketMinutes);
                 var slotTotals = rows.GroupBy(x => x.Slot).ToDictionary(g => g.Key, Fold);
                 var total = Fold(rows);
 
@@ -70,8 +73,8 @@ namespace BlazeGate.Services.Implement
                     points.Add(Fill(slotTotals.GetValueOrDefault(slot), start.AddMinutes((long)slot * bucketMinutes), slotSeconds, includeClient));
                 }
 
-                var destinations = await QueryDestinations(db, serviceName, nodeId, startUtc, endUtc, totalSeconds, includeClient);
-                var clientIps = await QueryClientIps(db, serviceName, nodeId, startUtc, endUtc, totalSeconds, includeClient);
+                var destinations = await QueryDestinations(db, serviceName, nodeId, startUtc, endUtc, bucketMinutes, includeClient);
+                var clientIps = await QueryClientIps(db, serviceName, nodeId, startUtc, endUtc, bucketMinutes, includeClient);
 
                 return ApiResult<MetricQueryResult>.SuccessResult(new MetricQueryResult
                 {
@@ -81,7 +84,7 @@ namespace BlazeGate.Services.Implement
                     Overview = new MetricOverview
                     {
                         Requests = total.Requests,
-                        Rps = total.Requests / totalSeconds,
+                        Rps = Rate(total.Requests, averageSeconds),
                         PeakRps = points.Count == 0 ? 0 : points.Max(x => x.Rps),
                         AvgMs = total.AverageMs,
                         P95Ms = Percentile(total),
@@ -91,10 +94,10 @@ namespace BlazeGate.Services.Implement
                     },
                     Points = points,
                     Paths = rows.GroupBy(x => new { x.ServiceName, x.Path })
-                        .Select(g => ToItem(g.Key.ServiceName, g.Key.Path, Fold(g), totalSeconds, includeClient))
+                        .Select(g => ToItem(g.Key.ServiceName, g.Key.Path, Fold(g), ResolveAverageSeconds(g, bucketMinutes), includeClient))
                         .OrderByDescending(x => x.Requests).Take(50).ToList(),
                     Nodes = rows.GroupBy(x => new { x.ServiceName, x.NodeId })
-                        .Select(g => ToItem(g.Key.ServiceName, g.Key.NodeId, Fold(g), totalSeconds, includeClient))
+                        .Select(g => ToItem(g.Key.ServiceName, g.Key.NodeId, Fold(g), ResolveAverageSeconds(g, bucketMinutes), includeClient))
                         .OrderByDescending(x => x.Requests).ToList(),
                     Destinations = destinations,
                     ClientIps = clientIps,
@@ -135,7 +138,7 @@ namespace BlazeGate.Services.Implement
         /// 网关节点筛选则同样生效（表里有 NodeId）。
         /// </summary>
         private static async Task<List<MetricItem>> QueryDestinations(
-            BlazeGateContext db, string? serviceName, string? nodeId, DateTime startUtc, DateTime endUtc, double totalSeconds, bool includeClient)
+            BlazeGateContext db, string? serviceName, string? nodeId, DateTime startUtc, DateTime endUtc, int bucketMinutes, bool includeClient)
         {
             var rows = await db.ServiceDestinationMetrics
                 .Where(x => serviceName == null || x.ServiceName == serviceName)
@@ -146,6 +149,8 @@ namespace BlazeGate.Services.Implement
                 {
                     ServiceName = g.Key.ServiceName,
                     Destination = g.Key.Destination,
+                    FirstBucket = g.Min(x => x.BucketTime),
+                    LastBucket = g.Max(x => x.BucketTime),
                     Requests = g.Sum(x => x.RequestCount),
                     ClientErrors = g.Sum(x => x.ClientErrorCount),
                     ServerErrors = g.Sum(x => x.ServerErrorCount),
@@ -164,7 +169,8 @@ namespace BlazeGate.Services.Implement
                 .OrderByDescending(x => x.Requests)
                 .ToListAsync();
 
-            return [.. rows.Select(x => ToItem(x.ServiceName, x.Destination, Fold([x]), totalSeconds, includeClient))];
+            return [.. rows.Select(x => ToItem(x.ServiceName, x.Destination, Fold([x]),
+                BucketSpanSeconds(startUtc, x.FirstBucket, x.LastBucket, bucketMinutes), includeClient))];
         }
 
         /// <summary>
@@ -172,7 +178,7 @@ namespace BlazeGate.Services.Implement
         /// 与目标节点维度一样不采集请求路径，因此不受路径筛选影响；网关节点筛选同样生效。
         /// </summary>
         private static async Task<List<MetricItem>> QueryClientIps(
-            BlazeGateContext db, string? serviceName, string? nodeId, DateTime startUtc, DateTime endUtc, double totalSeconds, bool includeClient)
+            BlazeGateContext db, string? serviceName, string? nodeId, DateTime startUtc, DateTime endUtc, int bucketMinutes, bool includeClient)
         {
             var rows = await db.ServiceClientIpMetrics
                 .Where(x => serviceName == null || x.ServiceName == serviceName)
@@ -183,6 +189,8 @@ namespace BlazeGate.Services.Implement
                 {
                     ServiceName = g.Key.ServiceName,
                     ClientIp = g.Key.ClientIp,
+                    FirstBucket = g.Min(x => x.BucketTime),
+                    LastBucket = g.Max(x => x.BucketTime),
                     Requests = g.Sum(x => x.RequestCount),
                     ClientErrors = g.Sum(x => x.ClientErrorCount),
                     ServerErrors = g.Sum(x => x.ServerErrorCount),
@@ -202,7 +210,8 @@ namespace BlazeGate.Services.Implement
                 .Take(50)
                 .ToListAsync();
 
-            return [.. rows.Select(x => ToItem(x.ServiceName, x.ClientIp, Fold([x]), totalSeconds, includeClient))];
+            return [.. rows.Select(x => ToItem(x.ServiceName, x.ClientIp, Fold([x]),
+                BucketSpanSeconds(startUtc, x.FirstBucket, x.LastBucket, bucketMinutes), includeClient))];
         }
 
         /// <summary>
@@ -237,6 +246,40 @@ namespace BlazeGate.Services.Implement
 
             return (anchor, anchor.AddDays(1), 60);
         }
+
+        /// <summary>
+        /// 平均 RPS 的分母：首个到最后一个有请求的时间桶之间的秒数（桶数 × 桶时长）。
+        /// 没有数据时返回 0，由 <see cref="Rate"/> 输出 0，避免除零。
+        /// </summary>
+        private static double ResolveAverageSeconds(IEnumerable<MetricRow> rows, int bucketMinutes)
+        {
+            var first = int.MaxValue;
+            var last = int.MinValue;
+            foreach (var row in rows)
+            {
+                if (row.Slot < first) first = row.Slot;
+                if (row.Slot > last) last = row.Slot;
+            }
+
+            return first > last ? 0 : SlotSpanSeconds(first, last, bucketMinutes);
+        }
+
+        private static double SlotSpanSeconds(int firstSlot, int lastSlot, int bucketMinutes)
+            => Math.Max(1, (lastSlot - firstSlot + 1) * (double)bucketMinutes * 60d);
+
+        /// <summary>
+        /// 目标节点/客户端 IP 两张表按时间戳分组，没有 Slot，这里折算成桶序号再算跨度，
+        /// 与 <see cref="ResolveAverageSeconds"/> 的口径保持一致。
+        /// </summary>
+        private static double BucketSpanSeconds(DateTime startUtc, DateTime firstBucket, DateTime lastBucket, int bucketMinutes)
+        {
+            var firstSlot = (int)((firstBucket - startUtc).TotalMinutes / bucketMinutes);
+            var lastSlot = (int)((lastBucket - startUtc).TotalMinutes / bucketMinutes);
+
+            return SlotSpanSeconds(firstSlot, lastSlot, bucketMinutes);
+        }
+
+        private static double Rate(long requests, double seconds) => seconds <= 0 ? 0 : requests / seconds;
 
         private static MetricTotal Fold(IEnumerable<MetricRow> rows)
         {
@@ -277,7 +320,7 @@ namespace BlazeGate.Services.Implement
                 ServiceName = serviceName,
                 Name = name,
                 Requests = total.Requests,
-                Rps = total.Requests / seconds,
+                Rps = Rate(total.Requests, seconds),
                 AvgMs = total.AverageMs,
                 P95Ms = Percentile(total),
                 ErrorRate = total.ErrorRate(includeClient)
@@ -285,18 +328,33 @@ namespace BlazeGate.Services.Implement
         }
 
         /// <summary>
-        /// 由直方图近似计算 P95，返回所在桶的上界（毫秒）
+        /// 由直方图近似计算 P95（毫秒）。桶内按均匀分布线性插值：直接返回桶上界会让结果永远落在
+        /// 10/25/50/100… 这些边界值上（最大偏高一个桶宽，如真实 28ms 会显示成 50ms）。
+        /// 最后一个桶是 &gt;5000ms 的溢出桶，没有上界，只能给出下界 <c>Bounds[^1]</c>。
         /// </summary>
         private static double Percentile(MetricTotal total)
         {
             if (total.Requests <= 0) return 0;
 
+            // 最近秩法：目标位置为第 0.95N 个样本（累计计数首次达到它的那个桶）
             var target = total.Requests * 0.95;
             long accumulated = 0;
             for (var i = 0; i < total.Latency.Length; i++)
             {
-                accumulated += total.Latency[i];
-                if (accumulated >= target) return Bounds[Math.Min(i, Bounds.Length - 1)];
+                var count = total.Latency[i];
+                accumulated += count;
+                if (accumulated < target) continue;
+
+                if (i >= Bounds.Length) return Bounds[^1];
+
+                var lower = i == 0 ? 0d : Bounds[i - 1];
+                var upper = Bounds[i];
+                if (count <= 0) return upper;
+
+                // 目标样本在本桶内的相对位置（0~1），按均匀分布插值
+                var offset = Math.Clamp((target - (accumulated - count)) / count, 0d, 1d);
+
+                return lower + (upper - lower) * offset;
             }
 
             return Bounds[^1];
@@ -305,6 +363,8 @@ namespace BlazeGate.Services.Implement
         private sealed class MetricRow
         {
             public int Slot { get; set; }
+            public DateTime FirstBucket { get; set; }
+            public DateTime LastBucket { get; set; }
             public string ServiceName { get; set; }
             public string Path { get; set; }
             public string Destination { get; set; }

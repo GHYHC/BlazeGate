@@ -450,6 +450,9 @@
   <data name="statistics.rps" xml:space="preserve">
     <value>Average RPS</value>
   </data>
+  <data name="statistics.rps.tip" xml:space="preserve">
+    <value>Requests ÷ length of the period that has requests (from the first to the last time bucket with requests). Periods without requests are excluded.</value>
+  </data>
   <data name="statistics.peakRps" xml:space="preserve">
     <value>Peak RPS</value>
   </data>

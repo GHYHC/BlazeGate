@@ -450,6 +450,9 @@
   <data name="statistics.rps" xml:space="preserve">
     <value>RPS trung bình</value>
   </data>
+  <data name="statistics.rps.tip" xml:space="preserve">
+    <value>Số yêu cầu ÷ thời lượng của khoảng có yêu cầu (từ khung thời gian có yêu cầu đầu tiên đến cuối cùng), không tính các khoảng không có yêu cầu.</value>
+  </data>
   <data name="statistics.peakRps" xml:space="preserve">
     <value>RPS cao nhất</value>
   </data>
