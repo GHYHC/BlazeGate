@@ -29,11 +29,18 @@
 
     async ValueTask IAsyncDisposable.DisposeAsync()
      {
-        if (jsModule is not null)
-        {
-            await jsModule.DisposeAsync();
-        }
-    }
+         if (jsModule is not null)
+         {
+             try
+             {
+                 await jsModule.DisposeAsync();
+             }
+             catch (JSDisconnectedException)
+             {
+                 // Circuit已断开，无需处理
+             }
+         }
+     }
 
     /// <summary>
     /// Ajax配置类
