@@ -1,5 +1,5 @@
-﻿using BlazeGate.Authorization;
-using BlazeGate.Model.EFCore;
+﻿using BlazeGate.Model.EFCore;
+using BlazeGate.Routing;
 using BlazeGate.SingleFlightMemoryCache;
 using Microsoft.EntityFrameworkCore;
 
@@ -10,10 +10,12 @@ namespace BlazeGate.AuthWhiteList
         public const string WhiteListBypassAuthItemKey = "__AuthWhiteList.BypassAuthorization";
 
         private readonly RequestDelegate next;
+        private readonly ServicePathResolver pathResolver;
 
-        public AuthWhiteListMiddleware(RequestDelegate next)
+        public AuthWhiteListMiddleware(RequestDelegate next, ServicePathResolver pathResolver)
         {
             this.next = next;
+            this.pathResolver = pathResolver;
         }
 
         public async Task InvokeAsync(HttpContext context)
@@ -21,8 +23,10 @@ namespace BlazeGate.AuthWhiteList
             var singleFlightMemoryCache = context.RequestServices.GetService<ISingleFlightMemoryCache>();
             var dbContext = context.RequestServices.GetRequiredService<BlazeGateContext>();
 
-            // 获取服务名和路径
-            context.Request.GetServiceInfo(out string serviceName, out string path);
+            // 获取服务名和服务内相对路径
+            var serviceInfo = pathResolver.Resolve(context);
+            var serviceName = serviceInfo.ServiceName;
+            var path = serviceInfo.RawPath;
 
             // 获取白名单
             List<string> addressList = await singleFlightMemoryCache.GetOrCreateAsync($"AuthWhiteList-{serviceName}", async entry =>

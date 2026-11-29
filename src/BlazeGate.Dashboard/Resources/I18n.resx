@@ -183,6 +183,9 @@
   <data name="service.authWhiteList" xml:space="preserve">
     <value>Auth White List</value>
   </data>
+  <data name="service.clientIpWhiteList" xml:space="preserve">
+    <value>Client IP White List</value>
+  </data>
   <data name="service.page" xml:space="preserve">
     <value>Page Management</value>
   </data>
@@ -279,6 +282,28 @@
     <value>Save error: {0}</value>
   </data>
   <data name="authWhiteList.load.error" xml:space="preserve">
+    <value>Load error: {0}</value>
+  </data>
+  <data name="clientIpWhiteList.placeholder" xml:space="preserve">
+    <value>1. Only IPs in the whitelist can access this service; leave it empty to allow all.  2. One entry per line or separated by comma; supports single IP (10.0.0.1), CIDR (10.0.0.0/24), range (10.0.0.1-10.0.0.10), wildcard (10.0.0.*) and IPv6 (2001:db8::/32).</value>
+  </data>
+  <data name="clientIpWhiteList.save" xml:space="preserve">
+    <value>Save</value>
+  </data>
+  <data name="clientIpWhiteList.tips" xml:space="preserve">
+    <value>1. Only IPs in the whitelist can access this service. Enter one entry per line; separate multiple entries with commas.
+&lt;br /&gt;
+2. Supports single IP, CIDR, range and wildcard, e.g. 10.0.0.1, 10.0.0.0/24, 10.0.0.1-10.0.0.10, 10.0.0.*.
+&lt;br /&gt;
+3. The gateway caches the whitelist; changes take effect within about 1 minute.</value>
+  </data>
+  <data name="clientIpWhiteList.save.success" xml:space="preserve">
+    <value>Save succeeded</value>
+  </data>
+  <data name="clientIpWhiteList.save.error" xml:space="preserve">
+    <value>Save error: {0}</value>
+  </data>
+  <data name="clientIpWhiteList.load.error" xml:space="preserve">
     <value>Load error: {0}</value>
   </data>
   <data name="destination.index.address" xml:space="preserve">

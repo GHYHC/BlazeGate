@@ -5,6 +5,7 @@ using BlazeGate.Authentication;
 using BlazeGate.Authorization;
 using BlazeGate.AuthWhiteList;
 using BlazeGate.BackgroundService;
+using BlazeGate.ClientIpWhiteList;
 using BlazeGate.Common.Autofac;
 using BlazeGate.Metrics;
 using BlazeGate.JwtBearer;
@@ -181,6 +182,8 @@ app.UseCors("any");
 
 //添加认证白名单
 app.UseAuthWhiteList();
+
+app.UseClientIpWhiteList();
 
 app.UseAuthentication();
 app.UseAuthorization();

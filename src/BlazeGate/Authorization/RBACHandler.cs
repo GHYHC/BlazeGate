@@ -1,5 +1,6 @@
 ﻿using BlazeGate.JwtBearer;
 using BlazeGate.Model.JwtBearer;
+using BlazeGate.Routing;
 using Microsoft.AspNetCore.Authorization;
 using System.Security.Claims;
 
@@ -16,7 +17,8 @@ namespace BlazeGate.Authorization
             {
                 DefaultHttpContext defaultHttp = context.GetCurrentHttpContext();
 
-                defaultHttp.Request.GetServiceInfo(out string serviceName, out string path);
+                var serviceInfo = defaultHttp.RequestServices.GetRequiredService<ServicePathResolver>().Resolve(defaultHttp);
+                var serviceName = serviceInfo.ServiceName;
 
                 if (!string.IsNullOrWhiteSpace(serviceName))
                 {
@@ -24,7 +26,7 @@ namespace BlazeGate.Authorization
 
                     IRBACService IRBACService = defaultHttp.RequestServices.GetService<IRBACService>();
 
-                    if (await IRBACService.IsAuthorized(user.Account, serviceName, path))
+                    if (await IRBACService.IsAuthorized(user.Account, serviceName, serviceInfo.RawPath))
                     {
                         context.Succeed(requirement);
                         return;

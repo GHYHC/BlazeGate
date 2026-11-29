@@ -16,6 +16,12 @@ namespace BlazeGate.RBAC.Components.Pages.Monitor
     /// </summary>
     public partial class Statistics : IDisposable
     {
+        /// <summary>
+        /// 网关自身接口的服务名，与网关的 <c>ServicePathResolver.GatewayService</c> 保持一致。
+        /// 组件库不能反向引用网关宿主程序，因此这里单独声明。
+        /// </summary>
+        private const string GatewayServiceName = "api";
+
         [Inject]
         private IServiceMetricService MetricService { get; set; } = null!;
 
@@ -251,7 +257,7 @@ namespace BlazeGate.RBAC.Components.Pages.Monitor
                     if (ShowServiceSelector && result.Data.AllServices.Count > 0)
                     {
                         Services = [.. result.Data.AllServices.Select(x => new ServiceOption(x, x)),
-                                    new ServiceOption(MetricNames.GatewayService, L["statistics.gatewayService"].Value)];
+                                    new ServiceOption(GatewayServiceName, L["statistics.gatewayService"].Value)];
                     }
                 }
                 else if (!result.Success)

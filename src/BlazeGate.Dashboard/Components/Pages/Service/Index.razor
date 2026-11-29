@@ -122,6 +122,9 @@
             <TabPane Tab="@(L["service.authWhiteList"])" >
                 <AuthWhiteListIndex ServiceName="@context.ServiceName"></AuthWhiteListIndex>
             </TabPane>
+            <TabPane Tab="@(L["service.clientIpWhiteList"])" >
+                <ClientIpWhiteListIndex ServiceName="@context.ServiceName"></ClientIpWhiteListIndex>
+            </TabPane>
             <TabPane Tab="@(L["service.page"])" >
                 <PageIndex ServiceName="@context.ServiceName"></PageIndex>
             </TabPane>

@@ -138,9 +138,9 @@ dotnet run --project ./src/BlazeGate.Cluster
 ### 采集方式
 
 - 采集点是 `ServiceMetricsMiddleware`，位于转发管道最外层：命中 YARP 代理集群的请求按集群名归档，其余请求（网关自身管理接口 `/api/...`、健康检查、未匹配的 404 等）统一归档到服务名 `api`。
-- 请求路径按路由模板归一化（如 `/api/Test/12345` → `/api/Test/{id}`），避免高基数路径导致指标行爆炸；网关自身接口同样归一化（如 `/api/User/GetById/123` → `/api/User/GetById/{id}`）。
+- 请求路径按路由模板归一化（如 `/api/Test/12345` → `/api/Test/{id}`），避免高基数路径导致指标行爆炸；网关自身接口同样归一化（如 `/api/User/GetById/123` → `/api/User/GetById/{id}`）。归一化后的路径固定截断到 200 个字符（内置常量，不再提供配置项）。
 - 服务名统一按 **小写** 存储与匹配：URL 里的服务段大小写不敏感，`/WebApiSample/api/Values` 与 `/webapisample/api/Values` 统计为同一个服务 `webapisample`。
-- 热路径无锁：计数用 `ConcurrentDictionary` + `Interlocked`，路径解析结果按完整请求路径缓存，命中后零分配。
+- 热路径无锁：计数用 `ConcurrentDictionary` + `Interlocked`；服务归属与路径由 `BlazeGate.Routing.ServicePathResolver` 统一解析（指标、鉴权白名单、客户端 IP 白名单共用同一份解析结果），按完整请求路径缓存，命中后只有一次字典查找 + 一次集群校验且零分配。
 - **目标节点统计**：请求结束后从 YARP 的 `ProxiedDestination` 读取本次转发到的目标节点，按「服务 + 目标节点 + 分钟」聚合到 **独立的字典和表**。
   - 不参与路径维度（路径 × 目标节点会让行数按节点数倍增），因此目标节点表只有路径表的 1/100 量级。
   - 未经过反向代理的请求（网关自身接口、404、无可用目标）没有目标节点，不产生这部分数据。
@@ -163,7 +163,6 @@ dotnet run --project ./src/BlazeGate.Cluster
 | `FlushSeconds` | `10` | 采集数据落库间隔（秒）。 |
 | `RawDays` | `7` | 分钟桶保留天数，超期后滚动聚合为小时桶。 |
 | `KeepDays` | `180` | 指标总保留天数，超期数据会被清理。 |
-| `MaxPathLength` | `200` | 归一化后路径的最大长度，超长截断。 |
 | `MaxBuckets` | `5000` | 内存中最多缓存的指标桶（服务+路径+分钟）数量，超出后新桶直接丢弃，用于兜底保护。目标节点的桶共用这个上限值但独立计数。 |
 | `MaxClientIps` | `1000` | 客户端 IP 维度的桶数量上限（独立计数，不与路径 / 目标节点互占），超出后新 IP 的请求合并为「其他」一行。 |
 | `CollectClientIp` | `true` | 是否采集客户端 IP 维度。IP 属于个人信息，不需要时置为 `false`。 |

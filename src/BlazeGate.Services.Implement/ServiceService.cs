@@ -266,6 +266,7 @@ namespace BlazeGate.Services.Implement
                 context.RolePages.Where(b => b.ServiceId == serviceId).ExecuteDelete();
                 context.UserRoles.Where(b => b.ServiceId == serviceId).ExecuteDelete();
                 context.AuthWhiteLists.Where(b => b.ServiceId == serviceId).ExecuteDelete();
+                context.ClientIpWhiteLists.Where(b => b.ServiceId == serviceId).ExecuteDelete();
                 context.AuthRsaKeys.Where(b => b.ServiceId == serviceId).ExecuteDelete();
                 await transaction.CommitAsync();
 
@@ -364,6 +365,9 @@ namespace BlazeGate.Services.Implement
                         .SetProperty(t => t.ServiceName, t => serviceDetails.Service.ServiceName));
                     //修改白名单
                     context.AuthWhiteLists.Where(b => b.ServiceId == serviceDetails.ServiceConfig.ServiceId).ExecuteUpdate(s => s
+                        .SetProperty(t => t.ServiceName, t => serviceDetails.Service.ServiceName));
+                    //改名时同步更新客户端IP白名单
+                    context.ClientIpWhiteLists.Where(b => b.ServiceId == serviceDetails.ServiceConfig.ServiceId).ExecuteUpdate(s => s
                         .SetProperty(t => t.ServiceName, t => serviceDetails.Service.ServiceName));
                     //修改RSA秘钥
                     context.AuthRsaKeys.Where(b => b.ServiceId == serviceDetails.ServiceConfig.ServiceId).ExecuteUpdate(s => s

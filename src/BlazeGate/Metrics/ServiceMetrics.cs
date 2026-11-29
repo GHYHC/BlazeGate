@@ -1,8 +1,8 @@
 using System.Collections.Concurrent;
 using System.Diagnostics;
-using System.Text;
 using BlazeGate.Model.EFCore;
 using BlazeGate.Model.WebApi.Response;
+using BlazeGate.Routing;
 using Microsoft.AspNetCore.Http.Features;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
@@ -12,8 +12,8 @@ using Yarp.ReverseProxy.Model;
 
 // 服务指标采集链路：
 //   请求 → ServiceMetricsMiddleware（计时 + 状态码 + 本次转发到的目标节点 + 客户端 IP）
-//        → ServiceMetricsPathResolver（定位服务归属、归一化路径，结果按原始路径缓存；
-//          未命中代理集群的请求归属 MetricNames.GatewayService）
+//        → ServicePathResolver（定位服务归属、归一化路径，结果按原始路径缓存；
+//          未命中代理集群的请求归属 ServicePathResolver.GatewayService）
 //        → ServiceMetricsCollector（按“服务 + 路径 + 分钟”无锁聚合到内存，
 //          另外按“服务 + 目标节点 + 分钟”、“服务 + 客户端 IP + 分钟”各聚合一份，落到两张独立的小表）
 //        → ServiceMetricsFlushService（定期落库、滚动聚合成小时桶、清理过期数据）
@@ -54,11 +54,6 @@ namespace BlazeGate.Metrics
         /// 数据总保留天数，超过该天数的数据（含小时桶）会被清理。
         /// </summary>
         public int KeepDays { get; set; } = 180;
-
-        /// <summary>
-        /// 归一化后请求路径的最大长度，超长部分截断，避免异常长 URL 撑大存储。
-        /// </summary>
-        public int MaxPathLength { get; set; } = 200;
 
         /// <summary>
         /// 内存中最多缓存的指标桶数量（服务 + 路径 + 分钟），达到上限后新桶直接丢弃。
@@ -380,113 +375,13 @@ namespace BlazeGate.Metrics
     }
 
     /// <summary>
-    /// 请求路径解析器：根据请求路径确定服务归属，并把路径归一化（如 <c>/api/Test/12345</c> → <c>/api/Test/{id}</c>）。
-    /// 解析结果按“原始请求路径”缓存，命中缓存后只有一次字典查找 + 一次集群校验且不产生内存分配，
-    /// 保证网关高并发下热路径开销足够低。
-    /// 命中代理集群的路径归属该服务；其余请求（网关自身接口、健康检查、404 等）统一归属
-    /// <see cref="MetricNames.GatewayService"/>，这样网关自身的请求量、时延、错误率同样可查。
-    /// </summary>
-    internal sealed class ServiceMetricsPathResolver(IOptions<ServiceMetricsOptions> options)
-    {
-        /// <summary>原始请求路径 → 解析结果（代理路径与网关自身路径都缓存）。</summary>
-        private readonly ConcurrentDictionary<string, MetricPathInfo> cache = new();
-
-        /// <summary>
-        /// 缓存条目数量。缓存可能长到上万条，而 <c>cache.Count</c> 需要获取全部桶锁（上万条目时是数十微秒级），
-        /// 所以在写入侧自己计数。
-        /// </summary>
-        private int cacheCount;
-
-        /// <summary>
-        /// 解析请求路径，返回服务归属与归一化路径。
-        /// </summary>
-        /// <param name="rawPath">原始请求路径，如 <c>/WebApiSample/api/Test/12345</c>。</param>
-        /// <param name="proxyState">YARP 集群状态，用于校验服务是否仍然存在。</param>
-        public MetricPathInfo Resolve(string rawPath, IProxyStateLookup proxyState)
-        {
-            // 1. 先查缓存。代理路径要校验集群仍然存在（服务可能已被删除或改名），
-            //    网关自身路径的缓存不会失效，无需校验。
-            //    缓存的 ServiceName 已转小写，YARP 的集群查找本身不区分大小写，可直接用于校验
-            if (cache.TryGetValue(rawPath, out var info) &&
-                (info.ServiceName == MetricNames.GatewayService || proxyState.TryGetCluster(info.ServiceName, out _)))
-            {
-                return info;
-            }
-
-            // 2. 取路径第一段作为服务名，路由模板统一为 /{ServiceName}/{**restOfPath}
-            var end = rawPath.IndexOf('/', 1);
-            var serviceName = end < 0 ? rawPath[1..] : rawPath[1..end];
-
-            info = serviceName.Length > 0 && proxyState.TryGetCluster(serviceName, out var cluster)
-                // 3. 命中代理集群：集群 Id 就是服务名，无需再读元数据。
-                //    服务名统一转小写，URL 的路径段大小写不敏感（/WebApiSample 与 /webapisample 命中同一个集群），
-                //    不归一化会把同一个服务拆成多条指标；路径只取服务名之后的部分
-                ? new MetricPathInfo(cluster.Model.Config.ClusterId.ToLowerInvariant(), Normalize(end < 0 ? "/" : rawPath[end..]))
-                // 4. 未命中集群：网关自身接口（/api/... 管理接口、健康检查等）或直接返回 404 的路径，
-                //    统一记到 api 服务下，路径保留完整请求路径
-                : new MetricPathInfo(MetricNames.GatewayService, Normalize(rawPath));
-
-            // 5. 缓存过大时整体清空，避免无界增长
-            if (Volatile.Read(ref cacheCount) > 10000)
-            {
-                cache.Clear();
-                Interlocked.Exchange(ref cacheCount, 0);
-            }
-
-            cache[rawPath] = info;
-            Interlocked.Increment(ref cacheCount);
-            return info;
-        }
-
-        /// <summary>
-        /// 逐段归一化路径：把数字、GUID、长十六进制串替换为占位符，避免高基数路径产生海量指标行，
-        /// 最后按 <see cref="ServiceMetricsOptions.MaxPathLength"/> 截断。
-        /// </summary>
-        private string Normalize(string path)
-        {
-            var builder = new StringBuilder();
-            foreach (var segment in path.Split('/', StringSplitOptions.RemoveEmptyEntries))
-            {
-                builder.Append('/').Append(Simplify(segment));
-            }
-
-            var value = builder.Length == 0 ? "/" : builder.ToString();
-            var maxLength = options.Value.MaxPathLength;
-            return value.Length > maxLength ? value[..maxLength] : value;
-        }
-
-        /// <summary>
-        /// 把单段路径里的“易变值”替换为占位符：12 位以内纯数字 → <c>{id}</c>，GUID → <c>{guid}</c>，
-        /// 24 位以上十六进制串（哈希、TraceId 等）→ <c>{hash}</c>，其余原样保留。
-        /// </summary>
-        private static string Simplify(string segment)
-        {
-            if (segment.Length <= 12 && segment.All(char.IsAsciiDigit)) return "{id}";
-            if (Guid.TryParse(segment, out _)) return "{guid}";
-            if (segment.Length >= 24 && segment.All(Uri.IsHexDigit)) return "{hash}";
-            return segment;
-        }
-    }
-
-    /// <summary>
-    /// 路径解析结果。
-    /// </summary>
-    /// <param name="ServiceName">
-    /// 服务名称：命中代理集群时为集群 Id 的小写形式，同时用于校验集群是否仍然存在；
-    /// 网关自身接口为 <see cref="MetricNames.GatewayService"/>。
-    /// </param>
-    /// <param name="Path">归一化后的请求路径。</param>
-    internal readonly record struct MetricPathInfo(string ServiceName, string Path);
-
-    /// <summary>
     /// 按服务维度采集请求速率、响应时延与错误率。命中代理集群的请求按服务统计，
-    /// 网关自身接口（未命中任何集群）统一记为 <see cref="MetricNames.GatewayService"/>。
+    /// 网关自身接口（未命中任何集群）统一记为 <see cref="ServicePathResolver.GatewayService"/>。
     /// </summary>
     internal sealed class ServiceMetricsMiddleware(
         RequestDelegate next,
         ServiceMetricsCollector collector,
-        ServiceMetricsPathResolver resolver,
-        IProxyStateLookup proxyState,
+        ServicePathResolver resolver,
         ILogger<ServiceMetricsMiddleware> logger)
     {
         /// <summary>
@@ -501,8 +396,7 @@ namespace BlazeGate.Metrics
                 return;
             }
 
-            var rawPath = context.Request.Path.Value ?? "/";
-            var info = resolver.Resolve(rawPath, proxyState);
+            var info = resolver.Resolve(context);
 
             // 可选：把服务名补到原生 http.server.request.duration 的标签上，供 OpenTelemetry / Prometheus 使用
             if (collector.EmitNativeMetrics)
@@ -915,7 +809,6 @@ COMMIT;";
         {
             services.Configure<ServiceMetricsOptions>(configuration.GetSection("Metrics"));
             services.AddSingleton<ServiceMetricsCollector>();
-            services.AddSingleton<ServiceMetricsPathResolver>();
             services.AddHostedService<ServiceMetricsFlushService>();
             return services;
         }

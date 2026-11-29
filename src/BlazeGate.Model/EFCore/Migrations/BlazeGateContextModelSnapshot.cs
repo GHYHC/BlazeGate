@@ -104,6 +104,44 @@ namespace BlazeGate.Model.EFCore.Migrations
                     b.ToTable("AuthWhiteList");
                 });
 
+            modelBuilder.Entity("BlazeGate.Model.EFCore.ClientIpWhiteList", b =>
+                {
+                    b.Property<long>("Id")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("Address")
+                        .IsRequired()
+                        .HasMaxLength(256)
+                        .HasColumnType("nvarchar(256)");
+
+                    b.Property<DateTime>("CreateTime")
+                        .HasColumnType("dateTime")
+                        .HasComment("创建时间");
+
+                    b.Property<long>("ServiceId")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("ServiceName")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("nvarchar(64)");
+
+                    b.Property<DateTime>("UpdateTime")
+                        .HasColumnType("dateTime")
+                        .HasComment("更新时间");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ServiceId");
+
+                    b.HasIndex("ServiceName");
+
+                    b.ToTable("ClientIpWhiteList", t =>
+                        {
+                            t.HasComment("客户端IP白名单");
+                        });
+                });
+
             modelBuilder.Entity("BlazeGate.Model.EFCore.Destination", b =>
                 {
                     b.Property<long>("Id")

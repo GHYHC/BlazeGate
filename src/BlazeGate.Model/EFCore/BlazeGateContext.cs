@@ -31,6 +31,8 @@ namespace BlazeGate.Model.EFCore
 
         public DbSet<AuthWhiteList> AuthWhiteLists { get; set; }
 
+        public DbSet<ClientIpWhiteList> ClientIpWhiteLists { get; set; }
+
         public DbSet<DistributedCache> DistributedCaches { get; set; }
 
         public DbSet<AuthRsaKey> AuthRsaKeys { get; set; }

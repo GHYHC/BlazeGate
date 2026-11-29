@@ -183,6 +183,9 @@
   <data name="service.authWhiteList" xml:space="preserve">
     <value>授权白名单</value>
   </data>
+  <data name="service.clientIpWhiteList" xml:space="preserve">
+    <value>客户端IP白名单</value>
+  </data>
   <data name="service.page" xml:space="preserve">
     <value>页面管理</value>
   </data>
@@ -279,6 +282,28 @@
     <value>保存异常: {0}</value>
   </data>
   <data name="authWhiteList.load.error" xml:space="preserve">
+    <value>加载异常: {0}</value>
+  </data>
+  <data name="clientIpWhiteList.placeholder" xml:space="preserve">
+    <value>1.只有白名单内的IP才能访问该服务，留空表示不限制。  2.一行填写一个，也可用逗号分隔；支持单个IP（10.0.0.1）、CIDR（10.0.0.0/24）、区间（10.0.0.1-10.0.0.10）、通配符（10.0.0.*）和IPv6（2001:db8::/32）</value>
+  </data>
+  <data name="clientIpWhiteList.save" xml:space="preserve">
+    <value>保存</value>
+  </data>
+  <data name="clientIpWhiteList.tips" xml:space="preserve">
+    <value>1.只有白名单内的IP才能访问该服务，一行填写一个，多个可用逗号分隔。
+&lt;br /&gt;
+2.支持单个IP、CIDR、区间和通配符，如 10.0.0.1、10.0.0.0/24、10.0.0.1-10.0.0.10、10.0.0.*。
+&lt;br /&gt;
+3.网关会缓存白名单，保存后约1分钟内生效。</value>
+  </data>
+  <data name="clientIpWhiteList.save.success" xml:space="preserve">
+    <value>保存成功</value>
+  </data>
+  <data name="clientIpWhiteList.save.error" xml:space="preserve">
+    <value>保存异常: {0}</value>
+  </data>
+  <data name="clientIpWhiteList.load.error" xml:space="preserve">
     <value>加载异常: {0}</value>
   </data>
   <data name="destination.index.address" xml:space="preserve">

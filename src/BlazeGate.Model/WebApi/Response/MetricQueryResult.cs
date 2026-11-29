@@ -6,12 +6,6 @@ namespace BlazeGate.Model.WebApi.Response
     public static class MetricNames
     {
         /// <summary>
-        /// 网关自身接口的服务名称。未命中任何反向代理集群的请求（网关管理接口、健康检查、404 等）
-        /// 都统计到这个服务下。
-        /// </summary>
-        public const string GatewayService = "api";
-
-        /// <summary>
         /// 客户端 IP 维度的“其他”行。IP 数量超过内存上限后，新 IP 的请求不再单独建桶，
         /// 全部累加到这一行，保证“各 IP 之和 + 其他”仍等于请求总数。
         /// </summary>

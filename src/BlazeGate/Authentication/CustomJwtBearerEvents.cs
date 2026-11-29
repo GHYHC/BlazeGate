@@ -1,6 +1,6 @@
-﻿using BlazeGate.Authorization;
-using BlazeGate.JwtBearer;
+﻿using BlazeGate.JwtBearer;
 using BlazeGate.Model.EFCore;
+using BlazeGate.Routing;
 using BlazeGate.SingleFlightMemoryCache;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.EntityFrameworkCore;
@@ -29,10 +29,10 @@ namespace BlazeGate.Authentication
         {
             await base.MessageReceived(context);
 
-            context.HttpContext.Request.GetServiceInfo(out string serviceName, out string path);
+            var serviceName = context.HttpContext.RequestServices.GetRequiredService<ServicePathResolver>().Resolve(context.HttpContext).ServiceName;
 
             //如果是api请求，则从query中获取serviceName参数
-            if ("api".Equals(serviceName))
+            if (ServicePathResolver.GatewayService.Equals(serviceName))
             {
                 serviceName = context.HttpContext.Request.Query["serviceName"];
 
