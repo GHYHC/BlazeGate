@@ -5,24 +5,63 @@ using BlazeGate.Model.WebApi.Request;
 using BlazeGate.Model.WebApi.Response;
 using BlazeGate.Services.Interface;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Caching.Memory;
 
 namespace BlazeGate.Services.Implement
 {
     /// <summary>
     /// 服务指标查询。各网关节点把指标写入同一个数据库并用 NodeId 区分，此处直接聚合。
     /// </summary>
-    internal class ServiceMetricService(BlazeGateContext db) : IServiceMetricService, IScopeDenpendency
+    internal class ServiceMetricService(BlazeGateContext db, IMemoryCache cache) : IServiceMetricService, IScopeDenpendency
     {
         /// <summary>时延直方图边界（毫秒），最后一个桶为溢出桶</summary>
         private static readonly int[] Bounds = [10, 25, 50, 100, 200, 500, 1000, 2000, 5000];
 
+        /// <summary>
+        /// 查询结果缓存时长。指标按 <c>Metrics:FlushSeconds</c>（默认 10 秒）落库，
+        /// 缓存这段时间可以把多个页面、多个用户的重复查询合并掉，而这期间数据本来就不会变。
+        /// </summary>
+        private static readonly TimeSpan CacheDuration = TimeSpan.FromSeconds(10);
+
         public async Task<ApiResult<MetricQueryResult>> Query(string? serviceName, MetricQuery query)
+        {
+            query ??= new MetricQuery();
+            var key = BuildCacheKey(serviceName, query);
+
+            // GetOrCreateAsync 对同一个键是原子的：缓存刚要过期时多个页面同时刷新，也只有一次查询落到数据库
+            var result = await cache.GetOrCreateAsync(key, entry =>
+            {
+                entry.AbsoluteExpirationRelativeToNow = CacheDuration;
+                return QueryCoreAsync(serviceName, query);
+            }) ?? ApiResult<MetricQueryResult>.FailResult();
+
+            // 失败结果不留在缓存里：网关/数据库恢复后要能立刻拿到数据
+            if (!result.Success) cache.Remove(key);
+
+            return result;
+        }
+
+        /// <summary>
+        /// 缓存键。实时维度忽略基准日期（解析区间时不看它），其它维度必须带上日期，
+        /// 否则翻到别的日期会命中上一个日期的缓存。
+        /// </summary>
+        private static string BuildCacheKey(string? serviceName, MetricQuery query)
+        {
+            var anchor = query.Dimension == MetricDimension.Realtime
+                ? "*"
+                : (query.Anchor?.Date ?? DateTime.Now.Date).ToString("yyyyMMdd");
+
+            return $"{NormalizeName(serviceName) ?? "*"}|{(int)query.Dimension}|{anchor}|{query.Path}|{query.NodeId}|{query.IncludeClientErrors}";
+        }
+
+        private async Task<ApiResult<MetricQueryResult>> QueryCoreAsync(string? serviceName, MetricQuery query)
         {
             try
             {
                 var (start, end, bucketMinutes) = ResolveRange(query);
                 var startUtc = start.ToUniversalTime();
                 var endUtc = end.ToUniversalTime();
+                var nowUtc = DateTime.UtcNow;
                 serviceName = NormalizeName(serviceName);
                 var path = string.IsNullOrWhiteSpace(query.Path) ? null : query.Path;
                 var nodeId = string.IsNullOrWhiteSpace(query.NodeId) ? null : query.NodeId;
@@ -63,18 +102,43 @@ namespace BlazeGate.Services.Implement
                 // 平均 RPS 的分母取“有请求的时间跨度”，而不是整个统计区间。否则当天只运行了几小时时，
                 // 没有流量的小时也会被计入平均，导致平均值远低于实际负载（如 3 小时跑了 138 万请求显示成 16 RPS）。
                 // 汇总用全量数据的时间跨度，明细表则各算各的跨度，避免只在部分时段活跃的记录被整段空闲时间稀释。
-                var averageSeconds = ResolveAverageSeconds(rows, bucketMinutes);
+                var averageSeconds = ResolveAverageSeconds(rows, startUtc, bucketMinutes, nowUtc);
                 var slotTotals = rows.GroupBy(x => x.Slot).ToDictionary(g => g.Key, Fold);
                 var total = Fold(rows);
 
                 var points = new List<MetricPoint>(slotCount);
+                var peakRps = 0d;
+                var hasCompleted = false;
                 for (var slot = 0; slot < slotCount; slot++)
                 {
-                    points.Add(Fill(slotTotals.GetValueOrDefault(slot), start.AddMinutes((long)slot * bucketMinutes), slotSeconds, includeClient));
+                    var bucketStart = startUtc.AddMinutes((long)slot * bucketMinutes);
+                    // 统计区间可能延伸到未来（当天还没走完的小时、本周/本月还没到的日期），
+                    // 这些时段不可能有数据，不生成空点，避免图表右侧出现一大片空白
+                    if (bucketStart >= nowUtc) break;
+
+                    var bucketEnd = bucketStart.AddMinutes(bucketMinutes);
+                    // 正在累计的桶按“已过去的时间”折算速率，否则每到一个整点（或新的一天）
+                    // 曲线末端就会从几百直接掉到接近 0，看起来像流量突然断了。
+                    var seconds = bucketStart < nowUtc && nowUtc < bucketEnd
+                        ? Math.Max(1, (nowUtc - bucketStart).TotalSeconds)
+                        : slotSeconds;
+
+                    var point = Fill(slotTotals.GetValueOrDefault(slot), start.AddMinutes((long)slot * bucketMinutes), seconds, includeClient);
+                    points.Add(point);
+
+                    // 峰值只统计已经走完的桶：未走完的桶样本太少，容易冲出一个虚高的瞬时值
+                    if (nowUtc >= bucketEnd && point.Requests > 0)
+                    {
+                        hasCompleted = true;
+                        if (point.Rps > peakRps) peakRps = point.Rps;
+                    }
                 }
 
-                var destinations = await QueryDestinations(db, serviceName, nodeId, startUtc, endUtc, bucketMinutes, includeClient);
-                var clientIps = await QueryClientIps(db, serviceName, nodeId, startUtc, endUtc, bucketMinutes, includeClient);
+                // 整个区间都还没走完（例如刚开始有流量）时退回到全部桶的最大值，避免峰值显示成 0
+                if (!hasCompleted) peakRps = points.Count == 0 ? 0 : points.Max(x => x.Rps);
+
+                var destinations = await QueryDestinations(db, serviceName, nodeId, startUtc, endUtc, bucketMinutes, includeClient, nowUtc);
+                var clientIps = await QueryClientIps(db, serviceName, nodeId, startUtc, endUtc, bucketMinutes, includeClient, nowUtc);
 
                 return ApiResult<MetricQueryResult>.SuccessResult(new MetricQueryResult
                 {
@@ -85,7 +149,7 @@ namespace BlazeGate.Services.Implement
                     {
                         Requests = total.Requests,
                         Rps = Rate(total.Requests, averageSeconds),
-                        PeakRps = points.Count == 0 ? 0 : points.Max(x => x.Rps),
+                        PeakRps = peakRps,
                         AvgMs = total.AverageMs,
                         P95Ms = Percentile(total),
                         ClientErrors = total.ClientErrors,
@@ -94,19 +158,20 @@ namespace BlazeGate.Services.Implement
                     },
                     Points = points,
                     Paths = rows.GroupBy(x => new { x.ServiceName, x.Path })
-                        .Select(g => ToItem(g.Key.ServiceName, g.Key.Path, Fold(g), ResolveAverageSeconds(g, bucketMinutes), includeClient))
+                        .Select(g => ToItem(g.Key.ServiceName, g.Key.Path, Fold(g), ResolveAverageSeconds(g, startUtc, bucketMinutes, nowUtc), includeClient))
                         .OrderByDescending(x => x.Requests).Take(50).ToList(),
                     Nodes = rows.GroupBy(x => new { x.ServiceName, x.NodeId })
-                        .Select(g => ToItem(g.Key.ServiceName, g.Key.NodeId, Fold(g), ResolveAverageSeconds(g, bucketMinutes), includeClient))
+                        .Select(g => ToItem(g.Key.ServiceName, g.Key.NodeId, Fold(g), ResolveAverageSeconds(g, startUtc, bucketMinutes, nowUtc), includeClient))
                         .OrderByDescending(x => x.Requests).ToList(),
                     Destinations = destinations,
                     ClientIps = clientIps,
                     // 只有跨服务查看时才需要服务下拉
                     AllServices = serviceName == null ? await LoadServiceNames(db) : [],
-                    AllPaths = await db.ServiceRequestMetrics.Where(x => serviceName == null || x.ServiceName == serviceName)
-                        .Select(x => x.Path).Distinct().OrderBy(x => x).Take(200).ToListAsync(),
-                    AllNodes = await db.ServiceRequestMetrics.Where(x => serviceName == null || x.ServiceName == serviceName)
-                        .Select(x => x.NodeId).Distinct().OrderBy(x => x).Take(50).ToListAsync()
+                    // 候选路径/节点只取当前统计区间内的值。不限定时间会扫描保留期（默认 180 天）的全部
+                    // 历史行，而页面每 10~30 秒刷新一次，代价随数据量线性增长且与所选区间无关。
+                    // 路径/节点筛选本身不参与：筛选之后仍然要能切到窗口内的其它值。
+                    AllPaths = await LoadPaths(db, serviceName, startUtc, endUtc),
+                    AllNodes = await LoadNodes(db, serviceName, startUtc, endUtc)
                 });
             }
             catch (Exception ex)
@@ -114,6 +179,18 @@ namespace BlazeGate.Services.Implement
                 return ApiResult<MetricQueryResult>.FailResult(ex.Message);
             }
         }
+
+        /// <summary>统计区间内出现过的请求路径（路径下拉候选，最多 200 个）</summary>
+        private static Task<List<string>> LoadPaths(BlazeGateContext db, string? serviceName, DateTime startUtc, DateTime endUtc)
+            => db.ServiceRequestMetrics
+                .Where(x => (serviceName == null || x.ServiceName == serviceName) && x.BucketTime >= startUtc && x.BucketTime < endUtc)
+                .Select(x => x.Path).Distinct().OrderBy(x => x).Take(200).ToListAsync();
+
+        /// <summary>统计区间内出现过的网关节点（节点下拉候选，最多 50 个）</summary>
+        private static Task<List<string>> LoadNodes(BlazeGateContext db, string? serviceName, DateTime startUtc, DateTime endUtc)
+            => db.ServiceRequestMetrics
+                .Where(x => (serviceName == null || x.ServiceName == serviceName) && x.BucketTime >= startUtc && x.BucketTime < endUtc)
+                .Select(x => x.NodeId).Distinct().OrderBy(x => x).Take(50).ToListAsync();
 
         /// <summary>
         /// 网关中已配置的服务名称，统一小写（与指标表里写入的服务名一致）。
@@ -138,7 +215,8 @@ namespace BlazeGate.Services.Implement
         /// 网关节点筛选则同样生效（表里有 NodeId）。
         /// </summary>
         private static async Task<List<MetricItem>> QueryDestinations(
-            BlazeGateContext db, string? serviceName, string? nodeId, DateTime startUtc, DateTime endUtc, int bucketMinutes, bool includeClient)
+            BlazeGateContext db, string? serviceName, string? nodeId, DateTime startUtc, DateTime endUtc, int bucketMinutes, bool includeClient,
+            DateTime nowUtc)
         {
             var rows = await db.ServiceDestinationMetrics
                 .Where(x => serviceName == null || x.ServiceName == serviceName)
@@ -170,7 +248,7 @@ namespace BlazeGate.Services.Implement
                 .ToListAsync();
 
             return [.. rows.Select(x => ToItem(x.ServiceName, x.Destination, Fold([x]),
-                BucketSpanSeconds(startUtc, x.FirstBucket, x.LastBucket, bucketMinutes), includeClient))];
+                BucketSpanSeconds(x.FirstBucket, x.LastBucket, bucketMinutes, nowUtc), includeClient))];
         }
 
         /// <summary>
@@ -178,7 +256,8 @@ namespace BlazeGate.Services.Implement
         /// 与目标节点维度一样不采集请求路径，因此不受路径筛选影响；网关节点筛选同样生效。
         /// </summary>
         private static async Task<List<MetricItem>> QueryClientIps(
-            BlazeGateContext db, string? serviceName, string? nodeId, DateTime startUtc, DateTime endUtc, int bucketMinutes, bool includeClient)
+            BlazeGateContext db, string? serviceName, string? nodeId, DateTime startUtc, DateTime endUtc, int bucketMinutes, bool includeClient,
+            DateTime nowUtc)
         {
             var rows = await db.ServiceClientIpMetrics
                 .Where(x => serviceName == null || x.ServiceName == serviceName)
@@ -211,7 +290,7 @@ namespace BlazeGate.Services.Implement
                 .ToListAsync();
 
             return [.. rows.Select(x => ToItem(x.ServiceName, x.ClientIp, Fold([x]),
-                BucketSpanSeconds(startUtc, x.FirstBucket, x.LastBucket, bucketMinutes), includeClient))];
+                BucketSpanSeconds(x.FirstBucket, x.LastBucket, bucketMinutes, nowUtc), includeClient))];
         }
 
         /// <summary>
@@ -224,10 +303,18 @@ namespace BlazeGate.Services.Implement
         private static readonly DateTime MaxAnchor = new(9999, 11, 1);
 
         /// <summary>
-        /// 天：所选日按小时；周：所选周（周一起）按天；月：所选月按天
+        /// 实时：最近 60 分钟按分钟；天：所选日按小时；周：所选周（周一起）按天；月：所选月按天
         /// </summary>
         private static (DateTime Start, DateTime End, int BucketMinutes) ResolveRange(MetricQuery query)
         {
+            // 实时维度是滚动窗口，与基准日期无关。结束时间取到下一分钟，保证“当前这一分钟”也在区间内
+            if (query.Dimension == MetricDimension.Realtime)
+            {
+                var now = DateTime.Now;
+                var end = new DateTime(now.Year, now.Month, now.Day, now.Hour, now.Minute, 0).AddMinutes(1);
+                return (end.AddMinutes(-MetricQuery.RealtimeWindowMinutes), end, 1);
+            }
+
             var anchor = (query.Anchor ?? DateTime.Now).Date;
             if (anchor < MinAnchor) anchor = MinAnchor;
             else if (anchor > MaxAnchor) anchor = MaxAnchor;
@@ -248,10 +335,13 @@ namespace BlazeGate.Services.Implement
         }
 
         /// <summary>
-        /// 平均 RPS 的分母：首个到最后一个有请求的时间桶之间的秒数（桶数 × 桶时长）。
+        /// 平均 RPS 的分母：首个到最后一个有请求的时间桶之间的秒数。
+        /// 最后一个桶通常就是“当前正在累计”的桶（如日视图下正在走的这一小时），此时只算到“现在”为止，
+        /// 不按整桶宽度计。否则每到整点新开一个桶，分母就凭空多出一整个桶的时长，
+        /// 平均 RPS 会在整点突然掉一大截，然后再随着新桶慢慢累积爬回原来的值。
         /// 没有数据时返回 0，由 <see cref="Rate"/> 输出 0，避免除零。
         /// </summary>
-        private static double ResolveAverageSeconds(IEnumerable<MetricRow> rows, int bucketMinutes)
+        private static double ResolveAverageSeconds(IEnumerable<MetricRow> rows, DateTime startUtc, int bucketMinutes, DateTime nowUtc)
         {
             var first = int.MaxValue;
             var last = int.MinValue;
@@ -261,22 +351,35 @@ namespace BlazeGate.Services.Implement
                 if (row.Slot > last) last = row.Slot;
             }
 
-            return first > last ? 0 : SlotSpanSeconds(first, last, bucketMinutes);
+            return first > last
+                ? 0
+                : SpanSeconds(
+                    startUtc.AddMinutes((long)first * bucketMinutes),
+                    startUtc.AddMinutes((long)last * bucketMinutes),
+                    bucketMinutes,
+                    nowUtc);
         }
 
-        private static double SlotSpanSeconds(int firstSlot, int lastSlot, int bucketMinutes)
-            => Math.Max(1, (lastSlot - firstSlot + 1) * (double)bucketMinutes * 60d);
-
         /// <summary>
-        /// 目标节点/客户端 IP 两张表按时间戳分组，没有 Slot，这里折算成桶序号再算跨度，
+        /// 目标节点/客户端 IP 两张表按时间戳分组，没有 Slot，直接用首末桶时间算跨度，
         /// 与 <see cref="ResolveAverageSeconds"/> 的口径保持一致。
         /// </summary>
-        private static double BucketSpanSeconds(DateTime startUtc, DateTime firstBucket, DateTime lastBucket, int bucketMinutes)
-        {
-            var firstSlot = (int)((firstBucket - startUtc).TotalMinutes / bucketMinutes);
-            var lastSlot = (int)((lastBucket - startUtc).TotalMinutes / bucketMinutes);
+        private static double BucketSpanSeconds(DateTime firstBucket, DateTime lastBucket, int bucketMinutes, DateTime nowUtc)
+            => SpanSeconds(firstBucket, lastBucket, bucketMinutes, nowUtc);
 
-            return SlotSpanSeconds(firstSlot, lastSlot, bucketMinutes);
+        /// <summary>
+        /// 首末桶之间的秒数。末桶若还没走完（<paramref name="nowUtc"/> 落在桶内），右边界取“现在”，
+        /// 让分子分母都按“已过去的时间”算，避免整点开新桶时平均值出现阶梯式突变。
+        /// </summary>
+        private static double SpanSeconds(DateTime firstBucket, DateTime lastBucket, int bucketMinutes, DateTime nowUtc)
+        {
+            var naturalEnd = lastBucket.AddMinutes(bucketMinutes);
+            var end = nowUtc < naturalEnd ? nowUtc : naturalEnd;
+
+            // nowUtc 早于统计起点（跨节点时钟偏差、查询未来区间）时退回整桶口径，保证分母为正
+            if (end <= firstBucket) end = naturalEnd;
+
+            return Math.Max(1, (end - firstBucket).TotalSeconds);
         }
 
         private static double Rate(long requests, double seconds) => seconds <= 0 ? 0 : requests / seconds;

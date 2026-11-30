@@ -8,6 +8,7 @@
 
   <ItemGroup>
     <PackageReference Include="LinqKit.Microsoft.EntityFrameworkCore" Version="10.1.2" />
+    <PackageReference Include="Microsoft.Extensions.Caching.Memory" Version="10.0.15" />
     <PackageReference Include="Yarp.ReverseProxy" Version="2.3.0" />
   </ItemGroup>
 

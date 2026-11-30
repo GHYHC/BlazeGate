@@ -23,7 +23,7 @@ namespace BlazeGate.Model.WebApi.Response
         /// <summary>请求数</summary>
         public long Requests { get; set; }
 
-        /// <summary>该时间桶内的平均每秒请求数</summary>
+        /// <summary>该时间桶内的平均每秒请求数（桶尚未走完时按已过去的时间折算）</summary>
         public double Rps { get; set; }
 
         /// <summary>平均响应时延（毫秒）</summary>
@@ -44,10 +44,10 @@ namespace BlazeGate.Model.WebApi.Response
         /// <summary>请求总数</summary>
         public long Requests { get; set; }
 
-        /// <summary>平均每秒请求数（按首个到最后一个有请求的时间桶计算，无请求的时段不计入）</summary>
+        /// <summary>平均每秒请求数（按首个到最后一个有请求的时间桶计算，无请求的时段不计入；末桶仍在累计时只算到当前时刻）</summary>
         public double Rps { get; set; }
 
-        /// <summary>峰值每秒请求数（各时间桶平均值的最大值）</summary>
+        /// <summary>峰值每秒请求数（各已完成时间桶平均值的最大值，当前仍在累计的桶不计入）</summary>
         public double PeakRps { get; set; }
 
         /// <summary>平均响应时延（毫秒）</summary>
@@ -80,7 +80,7 @@ namespace BlazeGate.Model.WebApi.Response
         /// <summary>请求数</summary>
         public long Requests { get; set; }
 
-        /// <summary>平均每秒请求数（按该行自身首个到最后一个有请求的时间桶计算，无请求的时段不计入）</summary>
+        /// <summary>平均每秒请求数（按该行自身首个到最后一个有请求的时间桶计算，无请求的时段不计入；末桶仍在累计时只算到当前时刻）</summary>
         public double Rps { get; set; }
 
         /// <summary>平均响应时延（毫秒）</summary>
@@ -104,13 +104,13 @@ namespace BlazeGate.Model.WebApi.Response
         /// <summary>统计范围结束（本地时间）</summary>
         public DateTime End { get; set; }
 
-        /// <summary>时间桶大小（分钟）</summary>
+        /// <summary>时间桶大小（分钟）。实时维度为 1，天维度为 60，周/月维度为 1440</summary>
         public int BucketMinutes { get; set; }
 
         /// <summary>汇总指标</summary>
         public MetricOverview Overview { get; set; } = new();
 
-        /// <summary>时间序列</summary>
+        /// <summary>时间序列。当前周期里还没到的时段（如当天没走完的小时、本周/本月没到的日期）不返回</summary>
         public List<MetricPoint> Points { get; set; } = new();
 
         /// <summary>按请求路径分组的指标</summary>

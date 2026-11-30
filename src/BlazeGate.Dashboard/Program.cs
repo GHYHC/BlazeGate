@@ -47,6 +47,9 @@ builder.Host.ConfigureContainer<ContainerBuilder>(containerBuilder =>
 //Ìí¼ÓÄÚ´æ»º´æ
 builder.Services.AddDistributedMemoryCache();
 
+// IMemoryCache is required by ServiceMetricService (the dashboard queries the database directly)
+builder.Services.AddMemoryCache();
+
 //Ìí¼ÓHttpClient
 builder.Services.AddHttpClient();
 

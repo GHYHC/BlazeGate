@@ -32,13 +32,20 @@
             </div>
             <div class="filter-item">
                 <span class="filter-label">@L["statistics.range"].Value</span>
-                <Space>
-                    <SpaceItem><Button Icon="left" OnClick="() => Move(-1)" /></SpaceItem>
-                    <SpaceItem>
-                        <DatePicker TValue="DateTime?" Format="yyyy-MM-dd" AllowClear="false" Value="Anchor" ValueChanged="OnAnchorChanged" />
-                    </SpaceItem>
-                    <SpaceItem><Button Icon="right" OnClick="() => Move(1)" /></SpaceItem>
-                </Space>
+                @if (IsRealtime)
+                {
+                    <span class="realtime-hint">@L["statistics.realtimeHint"].Value</span>
+                }
+                else
+                {
+                    <Space>
+                        <SpaceItem><Button Icon="left" OnClick="() => Move(-1)" /></SpaceItem>
+                        <SpaceItem>
+                            <DatePicker TValue="DateTime?" Format="yyyy-MM-dd" AllowClear="false" Value="Anchor" ValueChanged="OnAnchorChanged" />
+                        </SpaceItem>
+                        <SpaceItem><Button Icon="right" OnClick="() => Move(1)" /></SpaceItem>
+                    </Space>
+                }
             </div>
             <div class="filter-actions">
                 <span class="filter-switch">
@@ -81,7 +88,13 @@
             <Card Size="CardSize.Small">
                 <div class="kpi">
                     <div class="kpi-icon" style="background:#fff7e6;color:#fa8c16"><Icon Type="thunderbolt" /></div>
-                    <Statistic Title="@L["statistics.peakRps"].Value" Value="@Num(Result?.Overview?.PeakRps)" Precision="2" />
+                    <Statistic Value="@Num(Result?.Overview?.PeakRps)" Precision="2">
+                        <TitleTemplate>
+                            <Tooltip Title="@L["statistics.peakRps.tip"].Value">
+                                <span style="border-bottom:1px dashed rgba(0,0,0,0.35);cursor:help">@L["statistics.peakRps"].Value</span>
+                            </Tooltip>
+                        </TitleTemplate>
+                    </Statistic>
                 </div>
             </Card>
         </GridCol>
@@ -97,7 +110,13 @@
             <Card Size="CardSize.Small">
                 <div class="kpi">
                     <div class="kpi-icon" style="background:#e6fffb;color:#13c2c2"><Icon Type="dashboard" /></div>
-                    <Statistic Title="@L["statistics.p95Latency"].Value" Value="@Ms(Result?.Overview?.P95Ms)" />
+                    <Statistic Value="@Ms(Result?.Overview?.P95Ms)">
+                        <TitleTemplate>
+                            <Tooltip Title="@L["statistics.p95Latency.tip"].Value">
+                                <span style="border-bottom:1px dashed rgba(0,0,0,0.35);cursor:help">@L["statistics.p95Latency"].Value</span>
+                            </Tooltip>
+                        </TitleTemplate>
+                    </Statistic>
                 </div>
             </Card>
         </GridCol>

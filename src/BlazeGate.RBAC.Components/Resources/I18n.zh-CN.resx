@@ -451,16 +451,22 @@
     <value>平均RPS</value>
   </data>
   <data name="statistics.rps.tip" xml:space="preserve">
-    <value>请求数 ÷ 有请求的时段时长（从第一个到最后一个有请求的时间桶），没有请求的时段不计入平均。</value>
+    <value>请求数 ÷ 有请求的时段时长（从第一个到最后一个有请求的时间桶），没有请求的时段不计入平均；最后一个桶还在累计时，只算到当前时刻。</value>
   </data>
   <data name="statistics.peakRps" xml:space="preserve">
     <value>峰值RPS</value>
+  </data>
+  <data name="statistics.peakRps.tip" xml:space="preserve">
+    <value>各已完成时间桶平均值的最大值，当前还在累计的时间桶不计入；如果所选区间内还没有任何一个桶走完（如刚开始有流量），则取全部桶的最大值。</value>
   </data>
   <data name="statistics.avgLatency" xml:space="preserve">
     <value>平均时延</value>
   </data>
   <data name="statistics.p95Latency" xml:space="preserve">
     <value>P95时延</value>
+  </data>
+  <data name="statistics.p95Latency.tip" xml:space="preserve">
+    <value>由时延直方图估算：先定位 95% 请求落在哪个桶，再在桶内按均匀分布插值。精度受桶宽限制（10/25/50/100/200/500/1000/2000/5000 ms），超过 5 秒的只能给出下界。</value>
   </data>
   <data name="statistics.errorRate" xml:space="preserve">
     <value>错误率</value>
@@ -482,6 +488,12 @@
   </data>
   <data name="statistics.month" xml:space="preserve">
     <value>月</value>
+  </data>
+  <data name="statistics.realtime" xml:space="preserve">
+    <value>实时</value>
+  </data>
+  <data name="statistics.realtimeHint" xml:space="preserve">
+    <value>最近 60 分钟 · 1 分钟粒度</value>
   </data>
   <data name="statistics.pathDetail" xml:space="preserve">
     <value>请求路径统计</value>

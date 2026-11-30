@@ -39,18 +39,25 @@ namespace BlazeGate.RBAC.Components.Pages.Monitor
         public bool ShowServiceSelector { get; set; }
 
         /// <summary>
-        /// 串行化刷新。定时器每 30 秒触发一次，用户操作也会触发刷新，
+        /// 串行化刷新。定时器按维度间隔（实时 10 秒、其它 30 秒）触发，用户操作也会触发刷新，
         /// 两者若并发执行会产生重复请求，这里保证同一时刻只有一个查询在跑。
         /// </summary>
         private readonly SemaphoreSlim refreshLock = new(1, 1);
+
+        /// <summary>实时维度的自动刷新间隔（秒），与指标落库间隔（<c>Metrics:FlushSeconds</c>，默认 10 秒）对齐</summary>
+        private const int RealtimeRefreshSeconds = 10;
+
+        /// <summary>天/周/月维度的自动刷新间隔（秒）</summary>
+        private const int RegularRefreshSeconds = 30;
 
         private bool disposed;
 
         private SegmentedOption<int>[] DimensionOptions =>
         [
-            new() { Value = 0, Label = L["statistics.day"].Value },
-            new() { Value = 1, Label = L["statistics.week"].Value },
-            new() { Value = 2, Label = L["statistics.month"].Value }
+            new() { Value = (int)MetricDimension.Realtime, Label = L["statistics.realtime"].Value },
+            new() { Value = (int)MetricDimension.Day, Label = L["statistics.day"].Value },
+            new() { Value = (int)MetricDimension.Week, Label = L["statistics.week"].Value },
+            new() { Value = (int)MetricDimension.Month, Label = L["statistics.month"].Value }
         ];
 
         private List<ServiceOption> Services { get; set; } = [];
@@ -72,6 +79,9 @@ namespace BlazeGate.RBAC.Components.Pages.Monitor
         private string? NodeId { get; set; }
 
         private int DimensionIndex { get; set; }
+
+        /// <summary>是否实时维度（最近 60 分钟、1 分钟粒度，滚动窗口，不需要选择日期）</summary>
+        private bool IsRealtime => DimensionIndex == (int)MetricDimension.Realtime;
 
         private DateTime Anchor { get; set; } = DateTime.Today;
 
@@ -209,11 +219,13 @@ namespace BlazeGate.RBAC.Components.Pages.Monitor
         private void StartTimer()
         {
             Timer?.Dispose();
+            // 实时维度要跟上落库节奏，用更短的间隔刷新；切换维度时由 OnDimensionChanged 重建
+            var interval = TimeSpan.FromSeconds(IsRealtime ? RealtimeRefreshSeconds : RegularRefreshSeconds);
             Timer = new Timer(_ =>
             {
                 // 自动刷新跳过：上一轮还没跑完就放弃本轮，避免排队堆积
                 if (AutoRefresh) _ = InvokeAsync(RefreshIfIdleAsync);
-            }, null, TimeSpan.FromSeconds(30), TimeSpan.FromSeconds(30));
+            }, null, interval, interval);
         }
 
         /// <summary>用户操作触发的刷新：若已有一轮在跑则排队等它结束，保证最终结果对应最新筛选条件</summary>
@@ -250,8 +262,10 @@ namespace BlazeGate.RBAC.Components.Pages.Monitor
                 if (result.Success && result.Data != null)
                 {
                     Result = result.Data;
-                    AllPaths = result.Data.AllPaths;
-                    AllNodes = result.Data.AllNodes;
+                    // 候选列表只包含统计区间内出现过的值（实时维度就是最近 60 分钟），
+                    // 已选中的值可能刚好这段时间没有流量，补回去否则下拉框会显示成空
+                    AllPaths = WithSelection(result.Data.AllPaths, Path);
+                    AllNodes = WithSelection(result.Data.AllNodes, NodeId);
 
                     // 服务下拉跟随查询结果；指定服务后服务端不再返回候选列表，沿用上一次的选项
                     if (ShowServiceSelector && result.Data.AllServices.Count > 0)
@@ -273,6 +287,18 @@ namespace BlazeGate.RBAC.Components.Pages.Monitor
 
                 if (!disposed) StateHasChanged();
             }
+        }
+
+        /// <summary>
+        /// 候选列表补上当前选中的值。服务端只返回统计区间内出现过的路径/节点，
+        /// 已选中的值可能因为区间内没有流量而不在其中，缺了会让下拉框显示为空。
+        /// </summary>
+        private static List<string> WithSelection(List<string> options, string? selected)
+        {
+            var merged = new List<string>(options);
+            if (!string.IsNullOrEmpty(selected) && !merged.Contains(selected)) merged.Add(selected);
+
+            return merged;
         }
 
         /// <summary>把时间点数据展开成图表所需的扁平结构，图表字段名固定为 time / value / type</summary>
@@ -350,7 +376,12 @@ namespace BlazeGate.RBAC.Components.Pages.Monitor
         {
             if (index == DimensionIndex) return;
 
+            var wasRealtime = IsRealtime;
             DimensionIndex = index;
+
+            // 进出实时维度时刷新间隔不同，重建定时器
+            if (wasRealtime != IsRealtime) StartTimer();
+
             await RefreshAsync();
         }
 

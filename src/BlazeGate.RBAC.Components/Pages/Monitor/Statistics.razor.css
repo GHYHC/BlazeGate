@@ -18,6 +18,14 @@
     color: rgba(0, 0, 0, 0.45);
 }
 
+/* 实时维度没有日期可选，用一行说明占位，保持与前后控件底部对齐 */
+.realtime-hint {
+    line-height: 32px;
+    font-size: 13px;
+    color: rgba(0, 0, 0, 0.45);
+    white-space: nowrap;
+}
+
 .filter-actions {
     display: flex;
     align-items: center;

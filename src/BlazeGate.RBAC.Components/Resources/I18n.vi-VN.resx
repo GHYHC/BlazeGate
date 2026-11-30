@@ -451,16 +451,22 @@
     <value>RPS trung bình</value>
   </data>
   <data name="statistics.rps.tip" xml:space="preserve">
-    <value>Số yêu cầu ÷ thời lượng của khoảng có yêu cầu (từ khung thời gian có yêu cầu đầu tiên đến cuối cùng), không tính các khoảng không có yêu cầu.</value>
+    <value>Số yêu cầu ÷ thời lượng của khoảng có yêu cầu (từ khung thời gian có yêu cầu đầu tiên đến cuối cùng), không tính các khoảng không có yêu cầu; khung đang tích lũy chỉ tính đến thời điểm hiện tại.</value>
   </data>
   <data name="statistics.peakRps" xml:space="preserve">
     <value>RPS cao nhất</value>
+  </data>
+  <data name="statistics.peakRps.tip" xml:space="preserve">
+    <value>Giá trị trung bình cao nhất trong các khung thời gian đã kết thúc; khung đang tích lũy không được tính. Nếu trong khoảng đã chọn chưa có khung nào kết thúc, dùng giá trị lớn nhất của tất cả các khung.</value>
   </data>
   <data name="statistics.avgLatency" xml:space="preserve">
     <value>Độ trễ trung bình</value>
   </data>
   <data name="statistics.p95Latency" xml:space="preserve">
     <value>Độ trễ P95</value>
+  </data>
+  <data name="statistics.p95Latency.tip" xml:space="preserve">
+    <value>Ước tính từ biểu đồ tần suất độ trễ: xác định khung chứa phân vị 95 rồi nội suy đều bên trong khung. Độ chính xác bị giới hạn bởi độ rộng khung (10/25/50/100/200/500/1000/2000/5000 ms); giá trị trên 5 giây chỉ là cận dưới.</value>
   </data>
   <data name="statistics.errorRate" xml:space="preserve">
     <value>Tỷ lệ lỗi</value>
@@ -482,6 +488,12 @@
   </data>
   <data name="statistics.month" xml:space="preserve">
     <value>Tháng</value>
+  </data>
+  <data name="statistics.realtime" xml:space="preserve">
+    <value>Thời gian thực</value>
+  </data>
+  <data name="statistics.realtimeHint" xml:space="preserve">
+    <value>60 phút gần nhất · độ chi tiết 1 phút</value>
   </data>
   <data name="statistics.pathDetail" xml:space="preserve">
     <value>Thống kê đường dẫn</value>

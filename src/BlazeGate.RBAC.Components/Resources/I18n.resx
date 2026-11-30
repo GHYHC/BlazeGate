@@ -451,16 +451,22 @@
     <value>Average RPS</value>
   </data>
   <data name="statistics.rps.tip" xml:space="preserve">
-    <value>Requests ÷ length of the period that has requests (from the first to the last time bucket with requests). Periods without requests are excluded.</value>
+    <value>Requests ÷ length of the period that has requests (from the first to the last time bucket with requests). Periods without requests are excluded; a bucket that is still filling counts only up to now.</value>
   </data>
   <data name="statistics.peakRps" xml:space="preserve">
     <value>Peak RPS</value>
+  </data>
+  <data name="statistics.peakRps.tip" xml:space="preserve">
+    <value>Highest average among time buckets that have completed; the bucket still filling is excluded. If no bucket has completed in the selected period yet, the maximum over all buckets is used.</value>
   </data>
   <data name="statistics.avgLatency" xml:space="preserve">
     <value>Average Latency</value>
   </data>
   <data name="statistics.p95Latency" xml:space="preserve">
     <value>P95 Latency</value>
+  </data>
+  <data name="statistics.p95Latency.tip" xml:space="preserve">
+    <value>Estimated from the latency histogram: locates the bucket containing the 95th percentile and interpolates uniformly inside it. Accuracy is limited by the bucket width (10/25/50/100/200/500/1000/2000/5000 ms); values above 5 s are a lower bound.</value>
   </data>
   <data name="statistics.errorRate" xml:space="preserve">
     <value>Error Rate</value>
@@ -482,6 +488,12 @@
   </data>
   <data name="statistics.month" xml:space="preserve">
     <value>Month</value>
+  </data>
+  <data name="statistics.realtime" xml:space="preserve">
+    <value>Live</value>
+  </data>
+  <data name="statistics.realtimeHint" xml:space="preserve">
+    <value>Last 60 minutes · 1-minute buckets</value>
   </data>
   <data name="statistics.pathDetail" xml:space="preserve">
     <value>Path Statistics</value>
