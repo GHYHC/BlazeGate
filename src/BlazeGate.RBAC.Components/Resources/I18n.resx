@@ -466,7 +466,7 @@
     <value>P95 Latency</value>
   </data>
   <data name="statistics.p95Latency.tip" xml:space="preserve">
-    <value>Estimated from the latency histogram: locates the bucket containing the 95th percentile and interpolates uniformly inside it. Accuracy is limited by the bucket width (10/25/50/100/200/500/1000/2000/5000 ms); values above 5 s are a lower bound.</value>
+    <value>Estimated from the latency histogram: locates the bucket containing the 95th percentile and interpolates uniformly inside it. Accuracy is limited by the bucket width (10/25/50/100/200/500/1000/2000/5000/10000/30000/60000 ms); values above 60 s are a lower bound.</value>
   </data>
   <data name="statistics.errorRate" xml:space="preserve">
     <value>Error Rate</value>

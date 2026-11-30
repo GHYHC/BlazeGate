@@ -466,7 +466,7 @@
     <value>P95时延</value>
   </data>
   <data name="statistics.p95Latency.tip" xml:space="preserve">
-    <value>由时延直方图估算：先定位 95% 请求落在哪个桶，再在桶内按均匀分布插值。精度受桶宽限制（10/25/50/100/200/500/1000/2000/5000 ms），超过 5 秒的只能给出下界。</value>
+    <value>由时延直方图估算：先定位 95% 请求落在哪个桶，再在桶内按均匀分布插值。精度受桶宽限制（10/25/50/100/200/500/1000/2000/5000/10000/30000/60000 ms），超过 60 秒的只能给出下界。</value>
   </data>
   <data name="statistics.errorRate" xml:space="preserve">
     <value>错误率</value>

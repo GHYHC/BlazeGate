@@ -84,8 +84,10 @@ namespace BlazeGate.Metrics
     }
 
     /// <summary>
-    /// 时延直方图定义：9 个上界（毫秒）+ 1 个溢出桶，共 10 个桶。
+    /// 时延直方图定义：12 个上界（毫秒）+ 1 个溢出桶，共 13 个桶。
     /// 用于在只保存计数的情况下近似还原 P95 等分位数。
+    /// 5 秒以上的慢请求另分三档（10/30/60 秒），避免耗时不长的尾部流量全部挤在
+    /// &gt;5000ms 的溢出桶里、让 P95 只能显示成 5000。
     /// </summary>
     internal static class LatencyHistogram
     {
@@ -95,11 +97,12 @@ namespace BlazeGate.Metrics
         /// </summary>
         public static readonly long[] BoundsUs =
         [
-            10_000, 25_000, 50_000, 100_000, 200_000, 500_000, 1_000_000, 2_000_000, 5_000_000
+            10_000, 25_000, 50_000, 100_000, 200_000, 500_000, 1_000_000, 2_000_000, 5_000_000,
+            10_000_000, 30_000_000, 60_000_000
         ];
 
-        /// <summary>桶数量 = 边界数量 + 1（最后一个是 &gt;5000ms 的溢出桶）。</summary>
-        public const int Count = 10;
+        /// <summary>桶数量 = 边界数量 + 1（最后一个是 &gt;60000ms 的溢出桶）。</summary>
+        public const int Count = 13;
 
         /// <summary>
         /// 计算耗时所属的桶下标：返回第一个满足“耗时 &lt;= 上界”的下标，全部超出时返回溢出桶下标。
@@ -486,7 +489,8 @@ namespace BlazeGate.Metrics
         private static readonly string[] SumColumns =
         [
             "RequestCount", "ClientErrorCount", "ServerErrorCount", "TotalDurationUs",
-            "Le10", "Le25", "Le50", "Le100", "Le200", "Le500", "Le1000", "Le2000", "Le5000", "Gt5000"
+            "Le10", "Le25", "Le50", "Le100", "Le200", "Le500", "Le1000", "Le2000", "Le5000",
+            "Le10000", "Le30000", "Le60000", "Gt60000"
         ];
 
         private static readonly string RollupSql = BuildRollupSql("ServiceRequestMetric", "ServiceName", "[Path]", "NodeId");
@@ -698,7 +702,7 @@ namespace BlazeGate.Metrics
             row.TotalDurationUs += value.TotalUs;
             row.MaxDurationUs = Math.Max(row.MaxDurationUs, value.MaxUs);
 
-            // 10 个直方图桶，下标顺序与 LatencyHistogram.BoundsUs 一致
+            // 13 个直方图桶，下标顺序与 LatencyHistogram.BoundsUs 一致
             row.Le10 += value.Latency[0];
             row.Le25 += value.Latency[1];
             row.Le50 += value.Latency[2];
@@ -708,7 +712,10 @@ namespace BlazeGate.Metrics
             row.Le1000 += value.Latency[6];
             row.Le2000 += value.Latency[7];
             row.Le5000 += value.Latency[8];
-            row.Gt5000 += value.Latency[9];
+            row.Le10000 += value.Latency[9];
+            row.Le30000 += value.Latency[10];
+            row.Le60000 += value.Latency[11];
+            row.Gt60000 += value.Latency[12];
         }
 
         /// <summary>

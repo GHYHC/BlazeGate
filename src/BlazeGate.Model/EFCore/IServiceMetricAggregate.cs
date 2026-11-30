@@ -49,7 +49,16 @@ namespace BlazeGate.Model.EFCore
         /// <summary>耗时小于等于 5000ms 的请求数。</summary>
         long Le5000 { get; set; }
 
-        /// <summary>耗时大于 5000ms 的请求数。</summary>
-        long Gt5000 { get; set; }
+        /// <summary>耗时小于等于 10000ms 的请求数。</summary>
+        long Le10000 { get; set; }
+
+        /// <summary>耗时小于等于 30000ms 的请求数。</summary>
+        long Le30000 { get; set; }
+
+        /// <summary>耗时小于等于 60000ms 的请求数。</summary>
+        long Le60000 { get; set; }
+
+        /// <summary>耗时大于 60000ms 的请求数。</summary>
+        long Gt60000 { get; set; }
     }
 }

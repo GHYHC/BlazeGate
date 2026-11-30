@@ -14,8 +14,8 @@ namespace BlazeGate.Services.Implement
     /// </summary>
     internal class ServiceMetricService(BlazeGateContext db, IMemoryCache cache) : IServiceMetricService, IScopeDenpendency
     {
-        /// <summary>时延直方图边界（毫秒），最后一个桶为溢出桶</summary>
-        private static readonly int[] Bounds = [10, 25, 50, 100, 200, 500, 1000, 2000, 5000];
+        /// <summary>时延直方图边界（毫秒），最后一个桶为 &gt;60000ms 的溢出桶</summary>
+        private static readonly int[] Bounds = [10, 25, 50, 100, 200, 500, 1000, 2000, 5000, 10000, 30000, 60000];
 
         /// <summary>
         /// 查询结果缓存时长。指标按 <c>Metrics:FlushSeconds</c>（默认 10 秒）落库，
@@ -93,7 +93,10 @@ namespace BlazeGate.Services.Implement
                         Le1000 = g.Sum(x => x.Le1000),
                         Le2000 = g.Sum(x => x.Le2000),
                         Le5000 = g.Sum(x => x.Le5000),
-                        Gt5000 = g.Sum(x => x.Gt5000)
+                        Le10000 = g.Sum(x => x.Le10000),
+                        Le30000 = g.Sum(x => x.Le30000),
+                        Le60000 = g.Sum(x => x.Le60000),
+                        Gt60000 = g.Sum(x => x.Gt60000)
                     })
                     .ToListAsync();
 
@@ -242,7 +245,10 @@ namespace BlazeGate.Services.Implement
                     Le1000 = g.Sum(x => x.Le1000),
                     Le2000 = g.Sum(x => x.Le2000),
                     Le5000 = g.Sum(x => x.Le5000),
-                    Gt5000 = g.Sum(x => x.Gt5000)
+                    Le10000 = g.Sum(x => x.Le10000),
+                    Le30000 = g.Sum(x => x.Le30000),
+                    Le60000 = g.Sum(x => x.Le60000),
+                    Gt60000 = g.Sum(x => x.Gt60000)
                 })
                 .OrderByDescending(x => x.Requests)
                 .ToListAsync();
@@ -283,7 +289,10 @@ namespace BlazeGate.Services.Implement
                     Le1000 = g.Sum(x => x.Le1000),
                     Le2000 = g.Sum(x => x.Le2000),
                     Le5000 = g.Sum(x => x.Le5000),
-                    Gt5000 = g.Sum(x => x.Gt5000)
+                    Le10000 = g.Sum(x => x.Le10000),
+                    Le30000 = g.Sum(x => x.Le30000),
+                    Le60000 = g.Sum(x => x.Le60000),
+                    Gt60000 = g.Sum(x => x.Gt60000)
                 })
                 .OrderByDescending(x => x.Requests)
                 .Take(50)
@@ -387,7 +396,10 @@ namespace BlazeGate.Services.Implement
         private static MetricTotal Fold(IEnumerable<MetricRow> rows)
         {
             long requests = 0, clientErrors = 0, serverErrors = 0, totalUs = 0;
-            var latency = new long[10];
+
+            // 桶数量必须按 Bounds 推导：写成固定值会让新增的慢请求桶在汇总时被静默丢掉，
+            // 累计计数凑不够目标秩，P95 就会一直退化到溢出桶的下界
+            var latency = new long[Bounds.Length + 1];
 
             foreach (var row in rows)
             {
@@ -433,7 +445,7 @@ namespace BlazeGate.Services.Implement
         /// <summary>
         /// 由直方图近似计算 P95（毫秒）。桶内按均匀分布线性插值：直接返回桶上界会让结果永远落在
         /// 10/25/50/100… 这些边界值上（最大偏高一个桶宽，如真实 28ms 会显示成 50ms）。
-        /// 最后一个桶是 &gt;5000ms 的溢出桶，没有上界，只能给出下界 <c>Bounds[^1]</c>。
+        /// 最后一个桶是 &gt;60000ms 的溢出桶，没有上界，只能给出下界 <c>Bounds[^1]</c>。
         /// </summary>
         private static double Percentile(MetricTotal total)
         {
@@ -487,9 +499,13 @@ namespace BlazeGate.Services.Implement
             public long Le1000 { get; set; }
             public long Le2000 { get; set; }
             public long Le5000 { get; set; }
-            public long Gt5000 { get; set; }
+            public long Le10000 { get; set; }
+            public long Le30000 { get; set; }
+            public long Le60000 { get; set; }
+            public long Gt60000 { get; set; }
 
-            public long[] Latency => [Le10, Le25, Le50, Le100, Le200, Le500, Le1000, Le2000, Le5000, Gt5000];
+            public long[] Latency =>
+                [Le10, Le25, Le50, Le100, Le200, Le500, Le1000, Le2000, Le5000, Le10000, Le30000, Le60000, Gt60000];
         }
 
         private readonly record struct MetricTotal(long Requests, long ClientErrors, long ServerErrors, long TotalUs, long[] Latency)

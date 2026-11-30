@@ -88,7 +88,16 @@ namespace BlazeGate.Model.EFCore
         [Comment("耗时<=5000ms 的请求数")]
         public long Le5000 { get; set; }
 
-        [Comment("耗时>5000ms 的请求数")]
-        public long Gt5000 { get; set; }
+        [Comment("耗时<=10000ms 的请求数")]
+        public long Le10000 { get; set; }
+
+        [Comment("耗时<=30000ms 的请求数")]
+        public long Le30000 { get; set; }
+
+        [Comment("耗时<=60000ms 的请求数")]
+        public long Le60000 { get; set; }
+
+        [Comment("耗时>60000ms 的请求数")]
+        public long Gt60000 { get; set; }
     }
 }

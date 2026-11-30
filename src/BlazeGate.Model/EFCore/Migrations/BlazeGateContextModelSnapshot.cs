@@ -219,6 +219,8 @@ namespace BlazeGate.Model.EFCore.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasIndex(new[] { "ExpiresAtTime" }, "Index_ExpiresAtTime");
+
                     b.ToTable("DistributedCache", "dbo");
                 });
 
@@ -416,9 +418,9 @@ namespace BlazeGate.Model.EFCore.Migrations
                         .HasColumnType("nvarchar(64)")
                         .HasComment("客户端IP");
 
-                    b.Property<long>("Gt5000")
+                    b.Property<long>("Gt60000")
                         .HasColumnType("bigint")
-                        .HasComment("耗时>5000ms 的请求数");
+                        .HasComment("耗时>60000ms 的请求数");
 
                     b.Property<long>("Le10")
                         .HasColumnType("bigint")
@@ -432,6 +434,10 @@ namespace BlazeGate.Model.EFCore.Migrations
                         .HasColumnType("bigint")
                         .HasComment("耗时<=1000ms 的请求数");
 
+                    b.Property<long>("Le10000")
+                        .HasColumnType("bigint")
+                        .HasComment("耗时<=10000ms 的请求数");
+
                     b.Property<long>("Le200")
                         .HasColumnType("bigint")
                         .HasComment("耗时<=200ms 的请求数");
@@ -444,6 +450,10 @@ namespace BlazeGate.Model.EFCore.Migrations
                         .HasColumnType("bigint")
                         .HasComment("耗时<=25ms 的请求数");
 
+                    b.Property<long>("Le30000")
+                        .HasColumnType("bigint")
+                        .HasComment("耗时<=30000ms 的请求数");
+
                     b.Property<long>("Le50")
                         .HasColumnType("bigint")
                         .HasComment("耗时<=50ms 的请求数");
@@ -455,6 +465,10 @@ namespace BlazeGate.Model.EFCore.Migrations
                     b.Property<long>("Le5000")
                         .HasColumnType("bigint")
                         .HasComment("耗时<=5000ms 的请求数");
+
+                    b.Property<long>("Le60000")
+                        .HasColumnType("bigint")
+                        .HasComment("耗时<=60000ms 的请求数");
 
                     b.Property<long>("MaxDurationUs")
                         .HasColumnType("bigint")
@@ -632,9 +646,9 @@ namespace BlazeGate.Model.EFCore.Migrations
                         .HasColumnType("nvarchar(256)")
                         .HasComment("目标节点地址");
 
-                    b.Property<long>("Gt5000")
+                    b.Property<long>("Gt60000")
                         .HasColumnType("bigint")
-                        .HasComment("耗时>5000ms 的请求数");
+                        .HasComment("耗时>60000ms 的请求数");
 
                     b.Property<long>("Le10")
                         .HasColumnType("bigint")
@@ -648,6 +662,10 @@ namespace BlazeGate.Model.EFCore.Migrations
                         .HasColumnType("bigint")
                         .HasComment("耗时<=1000ms 的请求数");
 
+                    b.Property<long>("Le10000")
+                        .HasColumnType("bigint")
+                        .HasComment("耗时<=10000ms 的请求数");
+
                     b.Property<long>("Le200")
                         .HasColumnType("bigint")
                         .HasComment("耗时<=200ms 的请求数");
@@ -660,6 +678,10 @@ namespace BlazeGate.Model.EFCore.Migrations
                         .HasColumnType("bigint")
                         .HasComment("耗时<=25ms 的请求数");
 
+                    b.Property<long>("Le30000")
+                        .HasColumnType("bigint")
+                        .HasComment("耗时<=30000ms 的请求数");
+
                     b.Property<long>("Le50")
                         .HasColumnType("bigint")
                         .HasComment("耗时<=50ms 的请求数");
@@ -671,6 +693,10 @@ namespace BlazeGate.Model.EFCore.Migrations
                     b.Property<long>("Le5000")
                         .HasColumnType("bigint")
                         .HasComment("耗时<=5000ms 的请求数");
+
+                    b.Property<long>("Le60000")
+                        .HasColumnType("bigint")
+                        .HasComment("耗时<=60000ms 的请求数");
 
                     b.Property<long>("MaxDurationUs")
                         .HasColumnType("bigint")
@@ -735,9 +761,9 @@ namespace BlazeGate.Model.EFCore.Migrations
                         .HasColumnType("bigint")
                         .HasComment("4xx 响应数");
 
-                    b.Property<long>("Gt5000")
+                    b.Property<long>("Gt60000")
                         .HasColumnType("bigint")
-                        .HasComment("耗时>5000ms 的请求数");
+                        .HasComment("耗时>60000ms 的请求数");
 
                     b.Property<long>("Le10")
                         .HasColumnType("bigint")
@@ -751,6 +777,10 @@ namespace BlazeGate.Model.EFCore.Migrations
                         .HasColumnType("bigint")
                         .HasComment("耗时<=1000ms 的请求数");
 
+                    b.Property<long>("Le10000")
+                        .HasColumnType("bigint")
+                        .HasComment("耗时<=10000ms 的请求数");
+
                     b.Property<long>("Le200")
                         .HasColumnType("bigint")
                         .HasComment("耗时<=200ms 的请求数");
@@ -763,6 +793,10 @@ namespace BlazeGate.Model.EFCore.Migrations
                         .HasColumnType("bigint")
                         .HasComment("耗时<=25ms 的请求数");
 
+                    b.Property<long>("Le30000")
+                        .HasColumnType("bigint")
+                        .HasComment("耗时<=30000ms 的请求数");
+
                     b.Property<long>("Le50")
                         .HasColumnType("bigint")
                         .HasComment("耗时<=50ms 的请求数");
@@ -774,6 +808,10 @@ namespace BlazeGate.Model.EFCore.Migrations
                     b.Property<long>("Le5000")
                         .HasColumnType("bigint")
                         .HasComment("耗时<=5000ms 的请求数");
+
+                    b.Property<long>("Le60000")
+                        .HasColumnType("bigint")
+                        .HasComment("耗时<=60000ms 的请求数");
 
                     b.Property<long>("MaxDurationUs")
                         .HasColumnType("bigint")
