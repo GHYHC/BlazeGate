@@ -15,19 +15,25 @@ using Yarp.ReverseProxy.Model;
 //        → ServicePathResolver（定位服务归属、归一化路径，结果按原始路径缓存；
 //          未命中代理集群的请求归属 ServicePathResolver.GatewayService）
 //        → ServiceMetricsCollector（按“服务 + 路径 + 分钟”无锁聚合到内存，
-//          另外按“服务 + 目标节点 + 分钟”、“服务 + 客户端 IP + 分钟”各聚合一份，落到两张独立的小表）
-//        → ServiceMetricsFlushService（定期落库、滚动聚合成小时桶、清理过期数据）
+//          另外按“服务 + 目标节点 + 分钟”、“服务 + 客户端 IP + 可配置桶宽（默认小时）”各聚合一份，
+//          落到两张独立的小表）
+//        → ServiceMetricsFlushService（定期落库、滚动聚合成小时桶、把 IP 明细裁剪到每小时 Top N、清理过期数据）
 // 指标的查询与展示见 BlazeGate.Services.Implement.ServiceMetricService 与 Dashboard 的“监控统计”页。
 
 namespace BlazeGate.Metrics
 {
     /// <summary>
     /// 服务指标采集配置，对应 appsettings.json 的 <c>Metrics</c> 节。
+    /// <para>
+    /// 除 <see cref="NodeId"/> 外，其余配置都支持热更新：<c>appsettings.json</c> 保存后由文件监视器
+    /// 触发配置重载，采集器（请求热路径）与后台落库服务都通过 <see cref="IOptionsMonitor{T}"/> 读取新值，
+    /// 无需重启进程。落库间隔、桶宽等改动在下一个落库周期生效。
+    /// </para>
     /// </summary>
     public class ServiceMetricsOptions
     {
         /// <summary>
-        /// 是否启用采集。关闭后中间件直接放行，不产生统计开销。
+        /// 是否启用采集。关闭后中间件直接放行，不产生统计开销。支持热更新。
         /// </summary>
         public bool Enabled { get; set; } = true;
 
@@ -35,20 +41,23 @@ namespace BlazeGate.Metrics
         /// 网关节点标识。集群部署时用于区分各节点，查询时按此汇总。
         /// 为空时自动使用“机器名:端口”。<b>集群内每个实例必须唯一</b>（同一台机器跑多个实例、
         /// 容器主机名重复等情况请显式配置不同值），否则两个实例会写同一批行而互相覆盖。
+        /// <b>节点标识在启动时确定，运行中改动需重启进程才能生效</b>（否则已写入的旧 NodeId 行
+        /// 不会再被本节点的裁剪任务处理）。
         /// </summary>
         public string NodeId { get; set; }
 
         /// <summary>
         /// 内存指标落库间隔（秒），实际取值限制在 1~300。
-        /// 越小数据越实时，但数据库写入越频繁。
+        /// 越小数据越实时，但数据库写入越频繁。支持热更新，改动在下一轮落库生效。
         /// </summary>
         public int FlushSeconds { get; set; } = 10;
 
         /// <summary>
         /// 分钟桶保留天数，超过该天数的分钟数据会滚动聚合为小时桶（<c>BucketMinutes=60</c>）。
-        /// 最小按 1 天计算。
+        /// 分钟桶只服务于「实时」视图（最近 60 分钟），因此保留 1 天就足够覆盖全部查询；
+        /// 调大只会增加数据库行数，不会提升任何页面的展示精度。最小按 1 天计算。
         /// </summary>
-        public int RawDays { get; set; } = 7;
+        public int RawDays { get; set; } = 1;
 
         /// <summary>
         /// 数据总保留天数，超过该天数的数据（含小时桶）会被清理。
@@ -63,12 +72,28 @@ namespace BlazeGate.Metrics
         public int MaxBuckets { get; set; } = 5000;
 
         /// <summary>
-        /// 客户端 IP 维度的桶数量上限（服务 + IP + 分钟），独立计数，不与路径 / 目标节点的额度互相挤占。
+        /// 客户端 IP 维度的桶数量上限（服务 + IP + 落库桶），独立计数，不与路径 / 目标节点的额度互相挤占。
         /// IP 是唯一不受调用方约束的高基数维度，达到上限后新 IP 不再建桶，
         /// 其请求全部累加到固定的一行（见 <see cref="MetricNames.OtherClientIp"/>），因此请求总量仍然守恒。
-        /// 默认 1000，对应每分钟最多 1000 个 IP 行（各服务合计）。
+        /// 计数在每个落库周期（<see cref="FlushSeconds"/>）开始时清零，即约束的是“每个落库周期内最多新建多少个 IP 桶”。
         /// </summary>
         public int MaxClientIps { get; set; } = 1000;
+
+        /// <summary>
+        /// 客户端 IP 维度的落库桶宽（分钟），默认 60（按小时落库）。
+        /// IP 页签只按请求数展示 Top 50 汇总、没有时间序列，因此分钟级存储没有查询价值；
+        /// 行数 = 服务 × IP × 落库桶数，把桶宽从 1 分钟改成 60 分钟可显著减少行数。
+        /// 取值 1~60 且必须能整除 60，非法值回退为 60；改为 1 即恢复分钟级落库。
+        /// 支持热更新：改动后新建的桶按新桶宽对齐，已在内存中的桶仍按创建时的桶宽落库（见 <see cref="ClientIpKey.BucketMinutes"/>）。
+        /// </summary>
+        public int ClientIpBucketMinutes { get; set; } = 60;
+
+        /// <summary>
+        /// 每小时、每个服务只保留请求数最多的 N 个客户端 IP 明细行，其余 IP 由维护任务合并进
+        /// <see cref="MetricNames.OtherClientIp"/> 一行（请求总量保持不变）。默认 50，0 表示不限制。
+        /// 这是 IP 表行数的硬上限：每服务每小时最多 N + 1 行，与客户端 IP 基数无关。
+        /// </summary>
+        public int ClientIpTopN { get; set; } = 50;
 
         /// <summary>
         /// 是否采集客户端 IP 维度。IP 属于个人信息，且经反向代理时来源取自可伪造的转发头，
@@ -81,6 +106,13 @@ namespace BlazeGate.Metrics
         /// 便于对接 OpenTelemetry / Prometheus。默认关闭，开启后每个被统计的请求会多写一个标签。
         /// </summary>
         public bool EmitNativeMetrics { get; set; }
+
+        /// <summary>
+        /// 把配置的 IP 桶宽收敛到 1~60 且能整除 60 的值；非法值回退为 60（按小时）。
+        /// 只有能整除 60 的桶宽才能与整点对齐，维护任务按整点聚合 / 裁剪时不会出现跨小时的行。
+        /// </summary>
+        public static int NormalizeClientIpBucketMinutes(int minutes)
+            => minutes is >= 1 and <= 60 && 60 % minutes == 0 ? minutes : 60;
     }
 
     /// <summary>
@@ -136,13 +168,17 @@ namespace BlazeGate.Metrics
     internal readonly record struct DestinationKey(string ServiceName, string Destination, DateTime BucketTime);
 
     /// <summary>
-    /// 客户端 IP 维度的内存聚合键：同一个服务、同一个客户端 IP、同一分钟内共用一个桶。
+    /// 客户端 IP 维度的内存聚合键：同一个服务、同一个客户端 IP、同一个落库桶内共用一个桶。
     /// 同样<b>不含请求路径</b>，否则路径 × IP 的行数完全不可控。
     /// </summary>
     /// <param name="ServiceName">服务名称（小写）。</param>
     /// <param name="ClientIp">客户端 IP；超出上限的请求归入 <see cref="MetricNames.OtherClientIp"/>。</param>
-    /// <param name="BucketTime">分钟桶的起始时间（UTC，已按分钟对齐）。</param>
-    internal readonly record struct ClientIpKey(string ServiceName, string ClientIp, DateTime BucketTime);
+    /// <param name="BucketTime">时间桶的起始时间（UTC，按 <see cref="BucketMinutes"/> 对齐）。</param>
+    /// <param name="BucketMinutes">
+    /// 该桶创建时使用的桶宽（分钟）。放进键里是为了支持配置热更新：桶宽改动后新旧桶各按自己的桶宽落库，
+    /// 不会出现“按整点对齐的数据被标成 5 分钟桶”这种错配。
+    /// </param>
+    internal readonly record struct ClientIpKey(string ServiceName, string ClientIp, DateTime BucketTime, int BucketMinutes);
 
     /// <summary>
     /// 单个指标桶的累计值。请求线程只调用 <see cref="Add"/> 做原子累加，落库线程读取换出后的快照。
@@ -239,20 +275,35 @@ namespace BlazeGate.Metrics
         /// <summary>因桶数量达到上限而被丢弃的请求数，用于告警（正常流量下应长期为 0）。</summary>
         private int droppedRequests;
 
-        private readonly bool enabled;
-        private readonly bool emitNativeMetrics;
-        private readonly bool collectClientIp;
-        private readonly int maxBuckets;
-        private readonly int maxClientIps;
+        // 以下字段都在请求热路径上读取，用 volatile 保证配置热更新（另一个线程写入）后能立即看到新值
+        private volatile bool enabled;
+        private volatile bool emitNativeMetrics;
+        private volatile bool collectClientIp;
+        private volatile int maxBuckets;
+        private volatile int maxClientIps;
 
-        public ServiceMetricsCollector(IOptions<ServiceMetricsOptions> options)
+        /// <summary>IP 维度的时间桶宽度（分钟），已收敛为合法值；随配置热更新。</summary>
+        private volatile int clientIpBucketMinutes;
+
+        public ServiceMetricsCollector(IOptionsMonitor<ServiceMetricsOptions> options)
         {
-            var value = options.Value;
+            Apply(options.CurrentValue);
+
+            // 热更新：修改 appsettings.json 后配置重载会同步触发，无需重启进程
+            options.OnChange(Apply);
+        }
+
+        /// <summary>
+        /// 把配置快照写入热路径字段。构造时调用一次，之后每次配置重载都会再调用。
+        /// </summary>
+        private void Apply(ServiceMetricsOptions value)
+        {
             enabled = value.Enabled;
             emitNativeMetrics = value.EmitNativeMetrics;
             collectClientIp = value.CollectClientIp;
             maxBuckets = value.MaxBuckets;
             maxClientIps = Math.Max(1, value.MaxClientIps);
+            clientIpBucketMinutes = ServiceMetricsOptions.NormalizeClientIpBucketMinutes(value.ClientIpBucketMinutes);
         }
 
         /// <summary>是否启用采集。关闭后中间件直接放行。</summary>
@@ -284,6 +335,13 @@ namespace BlazeGate.Metrics
             var now = DateTime.UtcNow;
             var bucketTime = now.AddTicks(-(now.Ticks % TimeSpan.TicksPerMinute));
 
+            // IP 维度默认按小时（可配置）落库：行数随桶宽成比例下降，而页签只展示 Top 汇总。
+            // 桶宽逐次读取（支持热更新），并随键一起传递，保证落库时用的桶宽与对齐方式一致
+            var ipBucketMinutes = clientIpBucketMinutes;
+            var ipBucketTime = ipBucketMinutes == 1
+                ? bucketTime
+                : now.AddTicks(-(now.Ticks % TimeSpan.FromMinutes(ipBucketMinutes).Ticks));
+
             Accumulate(buffer, ref bucketCount, new MetricKey(serviceName, path, bucketTime), statusCode, elapsedUs);
 
             // 没有经过反向代理的请求不产生目标节点数据（正常流量下只占极小比例）
@@ -295,7 +353,7 @@ namespace BlazeGate.Metrics
                 Accumulate(destinationBuffer, ref destinationBucketCount, new DestinationKey(serviceName, destination, bucketTime), statusCode, elapsedUs);
             }
 
-            if (clientIp is not null) AccumulateClientIp(serviceName, clientIp, bucketTime, statusCode, elapsedUs);
+            if (clientIp is not null) AccumulateClientIp(serviceName, clientIp, ipBucketTime, ipBucketMinutes, statusCode, elapsedUs);
         }
 
         /// <summary>
@@ -303,9 +361,9 @@ namespace BlazeGate.Metrics
         /// 已达 <see cref="maxClientIps"/> 上限后新出现的 IP 不再建桶，统一并入
         /// <see cref="MetricNames.OtherClientIp"/> 一行，保证总量守恒（不静默丢请求）。
         /// </summary>
-        private void AccumulateClientIp(string serviceName, string clientIp, DateTime bucketTime, int statusCode, long elapsedUs)
+        private void AccumulateClientIp(string serviceName, string clientIp, DateTime bucketTime, int bucketMinutes, int statusCode, long elapsedUs)
         {
-            var key = new ClientIpKey(serviceName, clientIp, bucketTime);
+            var key = new ClientIpKey(serviceName, clientIp, bucketTime, bucketMinutes);
             if (ipBuffer.TryGetValue(key, out var value))
             {
                 value.Add(statusCode, elapsedUs);
@@ -476,11 +534,12 @@ namespace BlazeGate.Metrics
     /// 后台服务：定期把内存指标落库，并每小时滚动聚合、清理过期数据。
     /// 集群部署时每个节点只读写自己 <c>NodeId</c> 的行（互不阻塞、无写冲突），查询端再按服务汇总；
     /// 集群级的小时聚合与过期清理由数据库应用锁串行化，避免多节点重复累计。
+    /// 配置走 <see cref="IOptionsMonitor{T}"/>，除 <c>NodeId</c> 外的项都支持热更新。
     /// </summary>
     internal sealed class ServiceMetricsFlushService(
         ServiceMetricsCollector collector,
         IServiceScopeFactory scopeFactory,
-        IOptions<ServiceMetricsOptions> options,
+        IOptionsMonitor<ServiceMetricsOptions> options,
         IConfiguration configuration,
         ILogger<ServiceMetricsFlushService> logger)
         : Microsoft.Extensions.Hosting.BackgroundService
@@ -499,21 +558,28 @@ namespace BlazeGate.Metrics
 
         private static readonly string ClientIpRollupSql = BuildRollupSql("ServiceClientIpMetric", "ServiceName", "[ClientIp]", "NodeId");
 
+        private static readonly string ClientIpPruneSql = BuildClientIpPruneSql();
+
         /// <summary>当前节点的标识，落库时写入 <c>NodeId</c>，集群内用于区分各节点。</summary>
         private readonly string nodeId = ResolveNodeId(options, configuration);
 
         protected override async Task ExecuteAsync(CancellationToken stoppingToken)
         {
-            // 落库间隔限制在 1~300 秒，避免配置错误导致空转或写入过频
-            var interval = TimeSpan.FromSeconds(Math.Clamp(options.Value.FlushSeconds, 1, 300));
-            logger.LogInformation("服务指标采集节点标识：{NodeId}", nodeId);
+            logger.LogInformation("服务指标采集节点标识：{NodeId}（NodeId 修改需重启进程生效）", nodeId);
 
-            using var timer = new PeriodicTimer(interval);
+            // 落库间隔支持热更新：配置一变就唤醒，按新间隔重新计时（改大改小都不用等满旧间隔）
+            using var wakeup = new ManualResetEventSlim(false);
+            using var subscription = options.OnChange(_ => wakeup.Set());
+
             var lastMaintenance = DateTime.UtcNow;
             try
             {
-                while (await timer.WaitForNextTickAsync(stoppingToken))
+                while (!stoppingToken.IsCancellationRequested)
                 {
+                    // 返回 true 表示配置变了：不落库，直接按新间隔重新等待
+                    if (wakeup.Wait(FlushInterval(), stoppingToken)) wakeup.Reset();
+                    if (stoppingToken.IsCancellationRequested) break;
+
                     await FlushAsync(stoppingToken);
 
                     // 滚动聚合 + 过期清理是多条 SQL，开销较大，每小时执行一次即可
@@ -531,6 +597,11 @@ namespace BlazeGate.Metrics
         }
 
         /// <summary>
+        /// 落库间隔，限制在 1~300 秒，避免配置错误导致空转或写入过频。每次调用都读取当前配置（支持热更新）。
+        /// </summary>
+        private TimeSpan FlushInterval() => TimeSpan.FromSeconds(Math.Clamp(options.CurrentValue.FlushSeconds, 1, 300));
+
+        /// <summary>
         /// 停机前把内存里剩余的指标再落一次库，尽量少丢数据。
         /// </summary>
         public override async Task StopAsync(CancellationToken cancellationToken)
@@ -542,10 +613,12 @@ namespace BlazeGate.Metrics
         /// <summary>
         /// 解析节点标识：优先取配置的 <see cref="ServiceMetricsOptions.NodeId"/>，
         /// 否则退化为“机器名:端口”（端口取自 <c>urls</c> / <c>ASPNETCORE_URLS</c>）。
+        /// 只在启动时解析一次：运行中改 NodeId 会让裁剪任务与新行不一致，因此定位为需重启生效。
         /// </summary>
-        private static string ResolveNodeId(IOptions<ServiceMetricsOptions> options, IConfiguration configuration)
+        private static string ResolveNodeId(IOptionsMonitor<ServiceMetricsOptions> options, IConfiguration configuration)
         {
-            if (!string.IsNullOrWhiteSpace(options.Value.NodeId)) return options.Value.NodeId;
+            var configured = options.CurrentValue.NodeId;
+            if (!string.IsNullOrWhiteSpace(configured)) return configured;
 
             var urls = configuration["urls"] ?? configuration["ASPNETCORE_URLS"];
             var port = urls?.Split(';', StringSplitOptions.RemoveEmptyEntries).FirstOrDefault()?.Split(':').LastOrDefault();
@@ -647,34 +720,42 @@ namespace BlazeGate.Metrics
             }
         }
 
-        /// <summary>把客户端 IP 维度的桶写进 <see cref="ServiceClientIpMetric"/>，逻辑同目标节点维度。</summary>
+        /// <summary>
+        /// 把客户端 IP 维度的桶写进 <see cref="ServiceClientIpMetric"/>，逻辑同目标节点维度，
+        /// 但桶宽取每个桶创建时的宽（<see cref="ClientIpKey.BucketMinutes"/>，默认 1 小时）而不是固定 1 分钟。
+        /// 桶宽可能被热更新过，同一批会出现不同桶宽的行，因此按桶宽分组分别匹配已有行。
+        /// </summary>
         private async Task MergeClientIpsAsync(BlazeGateContext db, List<KeyValuePair<ClientIpKey, MetricValue>> batch, CancellationToken cancellationToken)
         {
-            var minTime = batch.Min(x => x.Key.BucketTime);
-            var maxTime = batch.Max(x => x.Key.BucketTime);
-
-            var existing = await LoadExistingAsync(
-                db.ServiceClientIpMetrics.Where(x => x.NodeId == nodeId && x.BucketMinutes == 1 && x.BucketTime >= minTime && x.BucketTime <= maxTime),
-                x => new ClientIpKey(x.ServiceName, x.ClientIp, x.BucketTime),
-                cancellationToken);
-
-            foreach (var (key, value) in batch)
+            foreach (var group in batch.GroupBy(x => x.Key.BucketMinutes))
             {
-                if (!existing.TryGetValue(key, out var row))
-                {
-                    row = new ServiceClientIpMetric
-                    {
-                        ServiceName = key.ServiceName,
-                        ClientIp = key.ClientIp,
-                        NodeId = nodeId,
-                        BucketTime = key.BucketTime,
-                        BucketMinutes = 1
-                    };
-                    db.Add(row);
-                    existing[key] = row;
-                }
+                var bucketMinutes = group.Key;
+                var minTime = group.Min(x => x.Key.BucketTime);
+                var maxTime = group.Max(x => x.Key.BucketTime);
 
-                Merge(row, value);
+                var existing = await LoadExistingAsync(
+                    db.ServiceClientIpMetrics.Where(x => x.NodeId == nodeId && x.BucketMinutes == bucketMinutes && x.BucketTime >= minTime && x.BucketTime <= maxTime),
+                    x => new ClientIpKey(x.ServiceName, x.ClientIp, x.BucketTime, x.BucketMinutes),
+                    cancellationToken);
+
+                foreach (var (key, value) in group)
+                {
+                    if (!existing.TryGetValue(key, out var row))
+                    {
+                        row = new ServiceClientIpMetric
+                        {
+                            ServiceName = key.ServiceName,
+                            ClientIp = key.ClientIp,
+                            NodeId = nodeId,
+                            BucketTime = key.BucketTime,
+                            BucketMinutes = bucketMinutes
+                        };
+                        db.Add(row);
+                        existing[key] = row;
+                    }
+
+                    Merge(row, value);
+                }
             }
         }
 
@@ -730,13 +811,23 @@ namespace BlazeGate.Metrics
                 var db = scope.ServiceProvider.GetRequiredService<BlazeGateContext>();
 
                 // 分钟桶最少保留 1 天，避免当天数据就被聚合掉
-                var rawCutoff = DateTime.UtcNow.AddDays(-Math.Max(1, options.Value.RawDays));
+                var rawCutoff = DateTime.UtcNow.AddDays(-Math.Max(1, options.CurrentValue.RawDays));
                 await db.Database.ExecuteSqlRawAsync(RollupSql, rawCutoff);
                 await db.Database.ExecuteSqlRawAsync(DestinationRollupSql, rawCutoff);
                 await db.Database.ExecuteSqlRawAsync(ClientIpRollupSql, rawCutoff);
 
+                // IP 明细行按“服务 + 小时”裁剪到 Top N：只处理已经结束、且留了 1 小时余量的小时桶，
+                // 避免节点间时钟偏差导致正在写的桶被裁剪
+                var topN = options.CurrentValue.ClientIpTopN;
+                if (topN > 0)
+                {
+                    var now = DateTime.UtcNow;
+                    var pruneCutoff = now.AddTicks(-(now.Ticks % TimeSpan.TicksPerHour)).AddHours(-1);
+                    await db.Database.ExecuteSqlRawAsync(ClientIpPruneSql, new object[] { pruneCutoff, topN, nodeId });
+                }
+
                 // 取两者较大值，防止配置矛盾时删掉还没聚合的数据
-                var keepCutoff = DateTime.UtcNow.AddDays(-Math.Max(options.Value.RawDays, options.Value.KeepDays));
+                var keepCutoff = DateTime.UtcNow.AddDays(-Math.Max(options.CurrentValue.RawDays, options.CurrentValue.KeepDays));
                 var deleted = await db.ServiceRequestMetrics.Where(x => x.BucketTime < keepCutoff).ExecuteDeleteAsync(cancellationToken);
                 deleted += await db.ServiceDestinationMetrics.Where(x => x.BucketTime < keepCutoff).ExecuteDeleteAsync(cancellationToken);
                 deleted += await db.ServiceClientIpMetrics.Where(x => x.BucketTime < keepCutoff).ExecuteDeleteAsync(cancellationToken);
@@ -749,7 +840,7 @@ namespace BlazeGate.Metrics
         }
 
         /// <summary>
-        /// 生成“分钟桶 → 小时桶”的滚动聚合 SQL，参数 <c>{0}</c> 为分钟桶的截止时间。
+        /// 生成“分钟桶（或其它细于小时的桶）→ 小时桶”的滚动聚合 SQL，参数 <c>{0}</c> 为细粒度桶的截止时间。
         /// 整体在一个事务内完成，分五步：
         /// 0. 先取集群级排他锁，同一时刻只允许一个节点执行（见下方注释）；
         /// 1. 把待聚合的分钟行按“维度 + 整点”汇总到临时表；
@@ -786,7 +877,7 @@ EXEC @lockResult = sp_getapplock @Resource='BlazeGate:ServiceMetricsRollup', @Lo
 IF @lockResult >= 0
 BEGIN
     SELECT {dims}, {hour} AS H, {sums}, MAX(MaxDurationUs) AS MaxDurationUs
-    INTO #r FROM {table} WHERE BucketMinutes=1 AND BucketTime<{{0}}
+    INTO #r FROM {table} WHERE BucketMinutes<60 AND BucketTime<{{0}}
     GROUP BY {dims}, {hour};
 
     UPDATE t SET {adds}, t.MaxDurationUs=CASE WHEN s.MaxDurationUs>t.MaxDurationUs THEN s.MaxDurationUs ELSE t.MaxDurationUs END
@@ -796,8 +887,70 @@ BEGIN
     SELECT {dimValues},s.H,60,{values},s.MaxDurationUs FROM #r s
     WHERE NOT EXISTS (SELECT 1 FROM {table} t WHERE {match});
 
-    DELETE FROM {table} WHERE BucketMinutes=1 AND BucketTime<{{0}};
+    DELETE FROM {table} WHERE BucketMinutes<60 AND BucketTime<{{0}};
     DROP TABLE #r;
+END
+
+COMMIT;";
+        }
+
+        /// <summary>
+        /// 生成“每小时每服务只保留请求数最多的 N 个客户端 IP”的裁剪 SQL。参数：
+        /// <c>{0}</c> 为可裁剪的截止时间（只处理已经结束的小时桶），<c>{1}</c> 为保留的 IP 数，<c>{2}</c> 为本节点标识。
+        /// 被裁掉的明细行按“服务 + 节点 + 小时”汇总进 <c>*</c>（其他）行，请求总量守恒。
+        /// 与小时聚合共用同一把应用锁，保证多节点不会重复裁剪或重复累加。
+        /// </summary>
+        private static string BuildClientIpPruneSql()
+        {
+            // “其他”行是固定常量，直接拼进 SQL；仍然转义单引号以防常量被改动
+            var other = MetricNames.OtherClientIp.Replace("'", "''");
+            var sums = string.Join(",", SumColumns.Select(c => $"SUM({c}) AS {c}"));
+            // MaxDurationUs 不求和，取最大值；它不在 SumColumns 里，需要单独带进临时表
+            var rawColumns = string.Join(",", SumColumns.Select(c => $"m.{c}")) + ", m.MaxDurationUs";
+            var columns = string.Join(",", SumColumns);
+            var adds = string.Join(",", SumColumns.Select(c => $"t.{c}=t.{c}+s.{c}"));
+            var values = string.Join(",", SumColumns.Select(c => $"s.{c}"));
+
+            // 分组汇总只写一次，更新与插入共用同一段子查询文本
+            var grouped = $@"SELECT ServiceName, NodeId, BucketTime, BucketMinutes, {sums}, MAX(MaxDurationUs) AS MaxDurationUs
+        FROM #cut GROUP BY ServiceName, NodeId, BucketTime, BucketMinutes";
+
+            return $@"
+SET NOCOUNT ON;
+BEGIN TRAN;
+
+-- 与滚动聚合共用同一把应用锁：裁剪会改写 / 删除行，多节点同时执行会重复累计
+DECLARE @lockResult int;
+EXEC @lockResult = sp_getapplock @Resource='BlazeGate:ServiceMetricsRollup', @LockMode='Exclusive', @LockOwner='Transaction', @LockTimeout=0;
+IF @lockResult >= 0
+BEGIN
+    ;WITH ranked AS (
+        SELECT Id, ROW_NUMBER() OVER (
+            PARTITION BY ServiceName, NodeId, BucketTime, BucketMinutes
+            ORDER BY RequestCount DESC, Id) AS rn
+        FROM ServiceClientIpMetric
+        WHERE NodeId={{2}} AND BucketMinutes=60 AND BucketTime<{{0}} AND ClientIp<>N'{other}'
+    )
+    SELECT m.Id, m.ServiceName, m.NodeId, m.BucketTime, m.BucketMinutes, {rawColumns}
+    INTO #cut
+    FROM ranked r INNER JOIN ServiceClientIpMetric m ON m.Id=r.Id
+    WHERE r.rn>{{1}};
+
+    UPDATE t SET {adds}, t.MaxDurationUs=CASE WHEN s.MaxDurationUs>t.MaxDurationUs THEN s.MaxDurationUs ELSE t.MaxDurationUs END
+    FROM ServiceClientIpMetric t INNER JOIN ({grouped}) s
+        ON t.ServiceName=s.ServiceName AND t.NodeId=s.NodeId AND t.BucketTime=s.BucketTime AND t.BucketMinutes=s.BucketMinutes
+    WHERE t.ClientIp=N'{other}';
+
+    INSERT INTO ServiceClientIpMetric (ServiceName, ClientIp, NodeId, BucketTime, BucketMinutes, {columns}, MaxDurationUs)
+    SELECT s.ServiceName, N'{other}', s.NodeId, s.BucketTime, s.BucketMinutes, {values}, s.MaxDurationUs
+    FROM ({grouped}) s
+    WHERE NOT EXISTS (
+        SELECT 1 FROM ServiceClientIpMetric t
+        WHERE t.ServiceName=s.ServiceName AND t.ClientIp=N'{other}' AND t.NodeId=s.NodeId
+          AND t.BucketTime=s.BucketTime AND t.BucketMinutes=s.BucketMinutes);
+
+    DELETE m FROM ServiceClientIpMetric m INNER JOIN #cut c ON c.Id=m.Id;
+    DROP TABLE #cut;
 END
 
 COMMIT;";
@@ -811,6 +964,8 @@ COMMIT;";
     {
         /// <summary>
         /// 注册配置、内存聚合器、路径解析器与落库后台服务。
+        /// 配置节用 <c>Configure&lt;T&gt;(IConfiguration)</c> 绑定，因此自带 <see cref="IOptionsMonitor{T}"/> 的变更通知：
+        /// <c>appsettings.json</c>（默认 <c>reloadOnChange: true</c>）保存后即热重载，无需重启进程。
         /// </summary>
         public static IServiceCollection AddServiceMetrics(this IServiceCollection services, IConfiguration configuration)
         {

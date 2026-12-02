@@ -260,6 +260,9 @@ namespace BlazeGate.Services.Implement
         /// <summary>
         /// 客户端 IP 维度的指标，按请求数取前 50 个（IP 数量不可控，不返回全量）。
         /// 与目标节点维度一样不采集请求路径，因此不受路径筛选影响；网关节点筛选同样生效。
+        /// IP 行的桶宽（默认小时）可能比统计区间粗，因此按“与区间有交集”过滤：
+        /// 否则实时视图在当前整点刚过时会只剩几分钟的数据。代价是区间比桶窄时（实时 60 分钟）
+        /// 计数会包含桶内超出区间的部分，属于近似值，但 IP 页签只用于看排名，不影响结论。
         /// </summary>
         private static async Task<List<MetricItem>> QueryClientIps(
             BlazeGateContext db, string? serviceName, string? nodeId, DateTime startUtc, DateTime endUtc, int bucketMinutes, bool includeClient,
@@ -267,7 +270,7 @@ namespace BlazeGate.Services.Implement
         {
             var rows = await db.ServiceClientIpMetrics
                 .Where(x => serviceName == null || x.ServiceName == serviceName)
-                .Where(x => x.BucketTime >= startUtc && x.BucketTime < endUtc)
+                .Where(x => EF.Functions.DateDiffMinute(x.BucketTime, startUtc) < x.BucketMinutes && x.BucketTime < endUtc)
                 .Where(x => nodeId == null || x.NodeId == nodeId)
                 .GroupBy(x => new { x.ServiceName, x.ClientIp })
                 .Select(g => new MetricRow
@@ -276,6 +279,7 @@ namespace BlazeGate.Services.Implement
                     ClientIp = g.Key.ClientIp,
                     FirstBucket = g.Min(x => x.BucketTime),
                     LastBucket = g.Max(x => x.BucketTime),
+                    RowBucketMinutes = g.Max(x => x.BucketMinutes),
                     Requests = g.Sum(x => x.RequestCount),
                     ClientErrors = g.Sum(x => x.ClientErrorCount),
                     ServerErrors = g.Sum(x => x.ServerErrorCount),
@@ -298,8 +302,9 @@ namespace BlazeGate.Services.Implement
                 .Take(50)
                 .ToListAsync();
 
+            // 跨度取查询桶宽与实际落库桶宽的较大值：IP 行默认是小时桶，按 1 分钟算会把 RPS 放大 60 倍
             return [.. rows.Select(x => ToItem(x.ServiceName, x.ClientIp, Fold([x]),
-                BucketSpanSeconds(x.FirstBucket, x.LastBucket, bucketMinutes, nowUtc), includeClient))];
+                BucketSpanSeconds(x.FirstBucket, x.LastBucket, Math.Max(bucketMinutes, x.RowBucketMinutes), nowUtc), includeClient))];
         }
 
         /// <summary>
@@ -480,6 +485,10 @@ namespace BlazeGate.Services.Implement
             public int Slot { get; set; }
             public DateTime FirstBucket { get; set; }
             public DateTime LastBucket { get; set; }
+
+            /// <summary>该组行实际使用的落库桶宽（IP 维度可能是小时桶）。</summary>
+            public int RowBucketMinutes { get; set; }
+
             public string ServiceName { get; set; }
             public string Path { get; set; }
             public string Destination { get; set; }

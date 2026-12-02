@@ -146,11 +146,13 @@ dotnet run --project ./src/BlazeGate.Cluster
   - 未经过反向代理的请求（网关自身接口、404、无可用目标）没有目标节点，不产生这部分数据。
   - 目标维度用独立字典 + 独立计数，不会挤占路径桶的 `MaxBuckets` 额度；两类桶在同一事务内落库，失败一起丢弃，互不影响转发。
   - 重试请求只记录 **最终成功** 的那个目标节点；目标地址变更后视为新的目标节点（地址即标识）。
-- **客户端 IP 统计**：按「服务 + 客户端 IP + 分钟」聚合，同样在 **独立的字典和表**、独立的上限 `MaxClientIps`。
+- **客户端 IP 统计**：按「服务 + 客户端 IP + 落库桶」聚合，同样在 **独立的字典和表**、独立的上限 `MaxClientIps`。
+  - 落库桶宽默认 **1 小时**（`ClientIpBucketMinutes`），而不是分钟：IP 页签只展示按请求数排序的 Top 50 汇总、没有时间序列，分钟级存储对展示没有任何帮助，却会让行数按「服务 × IP × 分钟」膨胀。需要分钟级明细时可把 `ClientIpBucketMinutes` 改回 `1`。
+  - 维护任务还会按 **每服务每小时只保留请求数最多的 `ClientIpTopN`（默认 50）个 IP**，其余明细汇总进 `*` 行（`ClientIpTopN=0` 关闭裁剪）。这是 IP 表行数的硬上限：每服务每小时最多 `ClientIpTopN + 1` 行，与客户端 IP 基数无关，而页签本身也只展示 Top 50。
   - IP 是唯一不受控的高基数维度（扫描、爬虫会持续产生新 IP），因此不并入路径桶，且达到 `MaxClientIps` 后新 IP 不再单独建桶，而是全部累加到固定的一行 `*`（Dashboard 显示为「其他」），**请求总量仍然守恒**（各 IP 之和 + 其他 = 该服务请求总数）。
   - IP 取自 `HttpContext.Connection.RemoteIpAddress`，因此在 `UseForwardedHeaders` 之后取值：经反向代理时可取到真实来源 IP，但转发头可被伪造，该维度仅作参考；IPv4 映射到 IPv6 的地址会还原为 IPv4。
   - IP 属于个人信息，不需要该维度时把 `Metrics:CollectClientIp` 设为 `false` 即可完全去掉这段开销。
-- 落库为 **分钟桶**，由后台服务按 `Metrics:FlushSeconds` 批量聚合写入，落库失败只丢当批数据，不影响转发。
+- 路径与目标节点维度落库为 **分钟桶**，客户端 IP 维度默认按 **小时桶**；由后台服务按 `Metrics:FlushSeconds` 批量聚合写入，落库失败只丢当批数据，不影响转发。
 
 ### 配置项
 
@@ -159,21 +161,33 @@ dotnet run --project ./src/BlazeGate.Cluster
 | 配置 | 默认值 | 说明 |
 | --- | --- | --- |
 | `Enabled` | `true` | 是否启用指标采集。 |
-| `NodeId` | 空 | 网关节点标识。为空时自动使用 `机器名:端口`。 |
-| `FlushSeconds` | `10` | 采集数据落库间隔（秒）。 |
-| `RawDays` | `7` | 分钟桶保留天数，超期后滚动聚合为小时桶。 |
+| `NodeId` | 空 | 网关节点标识。为空时自动使用 `机器名:端口`。**修改后需重启生效**。 |
+| `FlushSeconds` | `10` | 采集数据落库间隔（秒，1~300）。 |
+| `RawDays` | `1` | 分钟桶保留天数，超期后滚动聚合为小时桶。分钟桶只用于「实时」视图（最近 60 分钟），保留 1 天即可，调大只会增加行数。 |
 | `KeepDays` | `180` | 指标总保留天数，超期数据会被清理。 |
 | `MaxBuckets` | `5000` | 内存中最多缓存的指标桶（服务+路径+分钟）数量，超出后新桶直接丢弃，用于兜底保护。目标节点的桶共用这个上限值但独立计数。 |
-| `MaxClientIps` | `1000` | 客户端 IP 维度的桶数量上限（独立计数，不与路径 / 目标节点互占），超出后新 IP 的请求合并为「其他」一行。 |
+| `MaxClientIps` | `1000` | 客户端 IP 维度的桶数量上限（独立计数，不与路径 / 目标节点互占），超出后新 IP 的请求合并为「其他」一行。计数每个落库周期清零，约束的是「每个 `FlushSeconds` 内最多新建多少个 IP 桶」。 |
+| `ClientIpBucketMinutes` | `60` | 客户端 IP 维度的落库桶宽（分钟），取值 1~60 且必须能整除 60。默认按小时落库；改成 `1` 即恢复分钟级。 |
+| `ClientIpTopN` | `50` | 每服务每小时只保留请求数最多的 N 个 IP 明细，其余合并为「其他」，`0` 表示不限制。IP 表行数的硬上限。 |
 | `CollectClientIp` | `true` | 是否采集客户端 IP 维度。IP 属于个人信息，不需要时置为 `false`。 |
 | `EmitNativeMetrics` | `false` | 是否额外给原生 `http.server.request.duration` 打上 `blazegate.service` 标签（值为小写服务名），用于对接 OpenTelemetry / Prometheus。 |
+
+#### 配置热更新
+
+`Metrics` 节**除 `NodeId` 外都支持热更新，不需要重启进程**：
+
+- 配置节用 `Configure<ServiceMetricsOptions>(IConfiguration)` 绑定，采集器与后台服务注入的是 `IOptionsMonitor<ServiceMetricsOptions>`；`appsettings.json` 默认 `reloadOnChange: true`，保存文件后配置重载会自动推给它们。
+- 生效时机：`Enabled` / `CollectClientIp` / `EmitNativeMetrics` / `MaxBuckets` / `MaxClientIps` 在**下一个请求**立即生效；`FlushSeconds` 在**下一轮落库**生效（每轮重新读取并调整定时器周期）；`RawDays` / `KeepDays` / `ClientIpTopN` 在**下一次小时维护**生效；`ClientIpBucketMinutes` 对**新建的桶**立即生效。
+- 改 `ClientIpBucketMinutes` 时，内存里已经攒下的桶仍按创建时的桶宽落库（桶宽随聚合键一起传递），所以跨变更点的数据不会错配，也不会重复计数。
+- `NodeId` 在启动时解析一次：运行中修改不会被采纳（否则旧 `NodeId` 的行不会再被本节点的裁剪任务处理），需要重启进程。
+- 只监听配置源（`appsettings.json` / 环境变量 / 命令行）：直接改数据库里的业务配置不会影响本节。
 
 ### 集群部署
 
 - 每个网关节点都要连 **同一个数据库**，指标靠 `NodeId` 区分，Dashboard 查询时自动跨节点汇总。
 - `NodeId` 必须在集群内 **唯一**；容器化部署建议用 Pod 名或 `机器名:端口`。若两个实例用了同一个 `NodeId`，它们会写同一批行而互相覆盖。
 - 每个节点只合并/更新自己 `NodeId` 的行，节点之间无写冲突；查询时先按节点分组再汇总，P95 也是把各节点的直方图累加后计算，结果等价于集群整体。
-- 小时聚合与过期清理每个节点都会定时触发，已用数据库应用锁（`sp_getapplock`）串行化，同一批分钟桶不会被累加两次。三张指标表用同一套规则，每张表各自在一个事务内完成「加锁 + 累加 + 删除」。
+- 小时聚合、IP 明细裁剪与过期清理每个节点都会定时触发，已用数据库应用锁（`sp_getapplock`）串行化，同一批分钟桶不会被累加两次；IP 裁剪只处理本节点已结束的小时桶。三张指标表用同一套规则，每张表各自在一个事务内完成「加锁 + 累加 + 删除」。
 - 目标节点表同样靠 `NodeId` 区分节点、查询时跨节点汇总，单实例部署时与多实例行为完全一致（只是节点数不同）。
 - 客户端 IP 表同理：各节点各自统计自己看到的 IP 并写入自己的 `NodeId` 行，同一 IP 的流量由查询端汇总；`MaxClientIps` 是 **每个节点各自的** 内存上限。
 - 各节点需要保持时钟同步（NTP）：分钟桶按各自的 UTC 时间对齐，时钟偏差会让流量落到不同时间桶。
